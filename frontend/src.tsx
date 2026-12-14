@@ -19,6 +19,8 @@ import {
   ArrowRight,
   Activity,
   PanelLeft,
+  Bot,
+  Send,
 } from "lucide-react";
 import { Plot, money, pct } from "./chart";
 import {
@@ -45,6 +47,8 @@ const pages = {
   Strategies: Layers,
   Backtesting: FlaskConical,
   "Forward testing": Activity,
+  "AI trial": Bot,
+  "Paper trading": Send,
   History: History,
   "Archived study": Archive,
   "Intraday CSV": Clock3,
@@ -224,6 +228,254 @@ function Frozen({
           </section>
           <Market r={x.report} rule={rule} select={select} />
         </>
+      )}
+    </>
+  );
+}
+function useAction() {
+  const [error, fail] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function run(fn: () => Promise<void>) {
+    fail("");
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const alert = error && (
+    <div role="alert" className="error">
+      {error}
+    </div>
+  );
+  return { busy, run, alert };
+}
+function Paper({ init }: { init: Data }) {
+  const [plan, set] = useState<Data>(),
+    [test, setTest] = useState<Data>(),
+    [sent, setSent] = useState("");
+  const { busy, run, alert } = useAction();
+  const load = () => run(async () => set(await api("paper")));
+  useEffect(() => {
+    load();
+  }, []);
+  const orders = (plan?.strategies || []).flatMap((s: Data) =>
+    s.orders.map((o: Data) => ({
+      strategy: s.name,
+      side: o.side,
+      symbol: o.symbol,
+      qty: o.qty,
+      status: o.result?.status ?? "planned",
+      why: o.result?.why ?? "",
+    })),
+  );
+  const admitted: string[] = init.paper?.strategies || [];
+  return (
+    <>
+      {alert}
+      {sent && (
+        <div role="status" className="success">
+          {sent}
+        </div>
+      )}
+      <section className="pad">
+        <h2>Paper portfolio</h2>
+        <p>
+          {admitted.length
+            ? admitted.join(", ") +
+              " split " +
+              money(init.paper.budget) +
+              " equally. Orders use the last completed close and go out only when you click Send, once per session, during market hours. Guardrails still check every order."
+            : "No strategies admitted. List names under [paper] strategies in config.toml to let them send Alpaca paper orders."}
+        </p>
+        {plan && plan.strategies?.length > 0 && (
+          <div className="grid pad">
+            <Metric label="Signals from">{plan.signal_date}</Metric>
+            <Metric label="Portfolio value">{money(plan.equity)}</Metric>
+            <Metric label="Portfolio pause">
+              {plan.paused ? "Paused" : "Off"}
+            </Metric>
+          </div>
+        )}
+        {plan?.waiting?.map((w: string) => (
+          <p className="Warning" key={w}>
+            {w}
+          </p>
+        ))}
+        <div className="inline">
+          <button disabled={busy} onClick={load}>
+            Refresh preview
+          </button>
+          <button
+            className="primary"
+            disabled={busy || !admitted.length}
+            onClick={() =>
+              confirm(
+                `Send ${orders.length} paper order(s) to Alpaca for today?`,
+              ) &&
+              run(async () => {
+                const result = await api("paper-send");
+                set(result);
+                setSent("Sent for " + result.session + ".");
+              })
+            }
+          >
+            <Play />
+            Send today's paper orders
+          </button>
+        </div>
+      </section>
+      {plan && plan.strategies?.length > 0 && (
+        <section>
+          <h3>Strategies</h3>
+          <Table
+            data={plan.strategies.map((s: Data) => ({
+              strategy: s.name,
+              value: money(s.equity),
+              paused: s.paused ? "yes" : "no",
+              holdings:
+                Object.entries(s.holdings)
+                  .map(([k, v]) => k + " " + v)
+                  .join(", ") || "cash",
+            }))}
+          />
+          <h3>Orders</h3>
+          <Table data={orders} />
+        </section>
+      )}
+      <section className="pad">
+        <div className="bar">
+          <h3>Equal portfolio backtest</h3>
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () =>
+                setTest(
+                  await api("portfolio", {
+                    group: "Watchlist",
+                    risk: init.risk,
+                    settings: {
+                      cash: init.paper?.budget || init.cash,
+                      bps: init.bps,
+                      cap: init.cap,
+                      loss: init.loss,
+                      orders: init.orders,
+                    },
+                  }),
+                ),
+              )
+            }
+          >
+            Run on cached Watchlist
+          </button>
+        </div>
+        <p>
+          Each strategy replays on its share of the budget. The portfolio-wide
+          pause is not simulated.
+        </p>
+        {test && (
+          <>
+            <Table
+              data={test.summary.map((x: Data) => ({
+                rule: x.rule,
+                net: pct(x.return_pct),
+                drop: pct(x.drawdown_pct),
+                Sharpe: x.sharpe,
+              }))}
+            />
+            <Plot
+              rows={test.equity}
+              primary="Equal portfolio"
+              options={["SPY", ...test.names]}
+              defaults={["SPY"]}
+            />
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+function AiTrial({ init }: { init: Data }) {
+  const [trial, set] = useState<Data>();
+  const { busy, run, alert } = useAction();
+  const load = () => run(async () => set(await api("ai-trial")));
+  useEffect(() => {
+    load();
+  }, []);
+  const g = trial?.grade;
+  return (
+    <>
+      {alert}
+      <section className="pad">
+        <h2>AI forward trial</h2>
+        <p>
+          Before each session opens, claude -p on your Claude subscription picks
+          up to {init.ai?.max_picks} of the {init.ai?.group} group from the
+          cached daily data. Each pick is saved with a timestamp and can never
+          be redone. Picks are held from that open to the next open. A session
+          without a saved pick counts as cash.
+        </p>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              await api("ai-pick");
+              set(await api("ai-trial"));
+            })
+          }
+        >
+          <Play />
+          {busy ? "Asking Claude…" : "Get next session's pick"}
+        </button>
+      </section>
+      {g && (
+        <section>
+          <div className="grid pad">
+            <Metric label="Result">{g.result}</Metric>
+            <Metric label="Sessions">
+              {g.sessions} / {g.required}
+            </Metric>
+            <Metric label="Picked · missed">
+              {g.picks} · {g.missed}
+            </Metric>
+            <Metric label="AI net">{pct(g.ai_pct)}</Metric>
+            {Object.entries(g.benchmarks).map(([k, v]) => (
+              <Metric key={k} label={k}>
+                {pct(v as number)}
+              </Metric>
+            ))}
+          </div>
+          {Object.keys(g.matched).length > 0 && (
+            <p>
+              Picked sessions only · AI {pct(g.matched.AI)} · SPY{" "}
+              {pct(g.matched.SPY)} · Equal basket{" "}
+              {pct(g.matched["Equal basket"])}
+            </p>
+          )}
+          <Plot
+            rows={g.equity}
+            primary="AI"
+            options={["SPY", "Equal basket"]}
+            defaults={["SPY"]}
+          />
+        </section>
+      )}
+      {trial && (
+        <section>
+          <h3>Saved picks</h3>
+          <Table
+            data={trial.picks.map((p: Data) => ({
+              session: p.session,
+              picks: p.picks.join(", ") || "cash",
+              reason: p.reason,
+              saved: p.created.slice(0, 19).replace("T", " ") + " UTC",
+            }))}
+          />
+        </section>
       )}
     </>
   );
@@ -884,7 +1136,7 @@ function App() {
         <nav>
           {Object.entries(pages).map(([k, Icon], i) => (
             <React.Fragment key={k}>
-              {[0, 5, 8].includes(i) && (
+              {[0, 5, 10].includes(i) && (
                 <small>
                   {i === 0 ? "Analysis" : i === 5 ? "Research" : "Tools"}
                 </small>
@@ -909,7 +1161,11 @@ function App() {
           <span>
             Local simulation
             <br />
-            <small>Order routing off</small>
+            <small>
+              {init.paper?.strategies?.length
+                ? "Paper orders on click"
+                : "Order routing off"}
+            </small>
           </span>
         </footer>
       </aside>
@@ -945,6 +1201,10 @@ function App() {
           <Boundary key={page}>
             {page === "Market" ? (
               <MarketChart init={init} />
+            ) : page === "Paper trading" ? (
+              <Paper init={init} />
+            ) : page === "AI trial" ? (
+              <AiTrial init={init} />
             ) : setup ? (
               <Setup
                 page={page}

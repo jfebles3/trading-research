@@ -68,3 +68,17 @@ moderate = { warn = 0.10, pause = 0.15 }
 aggressive = { warn = 0.15, pause = 0.25 }
 experimental = { warn = 0.20, pause = 0.35 }
 combined = { warn = 0.05, pause = 0.10 }
+
+# Paper execution and the portfolio. Strategies listed here split `budget` equally and may send
+# Alpaca paper orders, but only when you click Send in the app, during market hours, once per session.
+# Empty means nothing is sent. Change the list only while every listed strategy holds nothing.
+# The portfolio-wide pause uses [drawdown].combined; each strategy also pauses at [study] default_risk.
+[paper]
+strategies = []
+budget = 5000
+
+# AI forward trial. `claude -p` on your Claude subscription picks up to `max_picks` long positions from
+# `group` before each session opens. Graded over [trials] sessions against [trials] benchmarks.
+[ai]
+group = "Watchlist"
+max_picks = 3
