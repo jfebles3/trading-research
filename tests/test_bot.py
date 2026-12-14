@@ -1,4 +1,5 @@
 """Paper runner, equal portfolio and AI forward trial. Offline: fake broker, fake model, synthetic prices."""
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ import pandas as pd
 from tests.test_agent import FakeBroker
 from trading_research import config
 from trading_research.ai import picks
-from trading_research.backtest import portfolio, study
+from trading_research.backtest import research, study
 from trading_research.paper import runner
 
 NOW = datetime(2026, 12, 14, 15, tzinfo=timezone.utc)  # Monday 10:00 New York, market open
@@ -104,18 +105,21 @@ class RunnerTests(unittest.TestCase):
 
 
 class PortfolioTests(unittest.TestCase):
-    def test_equal_split(self):
-        cfg = config.load()
-        plan = study.study_plan(cfg, "moderate")
+    def test_compare_adds_portfolio_with_combined_pause(self):
+        plan = replace(study.study_plan(config.load(), "moderate"), bps=50, combined=0.0001)
+        dates = pd.bdate_range("2020-01-01", periods=260)
         raw = pd.DataFrame([dict(date=d, symbol=s, open=100., high=110., low=80., close=100., volume=500)
-                            for d in pd.bdate_range("2020-01-01", periods=260) for s in ("AAPL", "MSFT", "SPY")])
-        summary, curve = portfolio.equal(study.validate(raw), plan, ["Crossover", "Breakout"])
-        self.assertEqual(list(curve.columns), ["Equal portfolio", "SPY", "Crossover", "Breakout"])
-        self.assertEqual(curve["Equal portfolio"].iloc[-1], plan.starting_cash)
-        self.assertEqual(curve.Crossover.iloc[0], plan.starting_cash / 2)
-        self.assertEqual(summary.rule.tolist(), ["Equal portfolio", "SPY"])
-        with self.assertRaises(ValueError):
-            portfolio.equal(raw, plan, [])
+                            for d in dates for s in ("AAPL", "MSFT", "SPY")])
+        buy = pd.DataFrame(False, index=dates, columns=["AAPL", "MSFT"])
+        buy.iloc[-10, 0] = buy.iloc[-5, 1] = True
+        with mock.patch.object(research, "signals", lambda close, spec: (buy, buy & False)):
+            _, summary, equity, orders = study.compare(raw, plan, ["AAPL", "MSFT", "SPY"],
+                                                       members=["Crossover", "Breakout"])
+        self.assertTrue(summary.set_index("rule").at["Equal portfolio", "paused"])
+        self.assertEqual(equity["Equal portfolio"].iloc[0], plan.starting_cash)
+        # Fees on the AAPL buys drop combined equity past the 0.01% pause, so neither book buys MSFT.
+        books = orders[orders.rule == "Equal portfolio"].groupby("book").status.apply(list).to_dict()
+        self.assertEqual(books, {"Breakout": ["filled", "portfolio pause"], "Crossover": ["filled", "portfolio pause"]})
 
 
 class PickTests(unittest.TestCase):
@@ -149,10 +153,12 @@ class PickTests(unittest.TestCase):
         with (mock.patch.object(picks.data, "manifest", lambda: {"end": "2026-12-11"}),
               mock.patch.object(picks.data, "source", lambda *a: self.raw),
               mock.patch.object(picks, "datetime", mock.Mock(now=lambda tz: before))):
-            self.assertEqual(picks.pick(self.cfg, before, model)["session"], "2026-12-14")
+            news = lambda symbols: [dict(time="2026-12-13T20:00:00Z", symbols=["AAPL"], headline="Apple beats")]
+            self.assertEqual(picks.pick(self.cfg, before, model, news)["session"], "2026-12-14")
             with self.assertRaisesRegex(ValueError, "never redone"):
                 picks.pick(self.cfg, before, model)
         self.assertIn("Next session: 2026-12-14", sent[0])
+        self.assertIn("2026-12-13T20:00 [AAPL] Apple beats", sent[0])
         self.assertEqual([p["picks"] for p in picks.picks()], [["AAPL"]])
 
     def test_late_reply_does_not_count(self):
@@ -166,6 +172,7 @@ class PickTests(unittest.TestCase):
 
     def test_grade_open_to_open_with_missed_sessions_in_cash(self):
         self.cfg["trials"]["sessions"] = 3
+        self.cfg["ai"]["min_trades"] = 1
         dates = sorted(self.raw.date.unique())
         saved = [dict(session=str(dates[-4].date()), picks=["AAPL"]), dict(session=str(dates[-2].date()), picks=[])]
         result = picks.grade(self.cfg, self.raw, saved)
@@ -174,4 +181,6 @@ class PickTests(unittest.TestCase):
         expected = 100 * ((177 / 176 - fee) * (1 - fee) - 1)
         self.assertEqual((result["sessions"], result["picks"], result["missed"]), (3, 2, 1))
         self.assertAlmostEqual(result["ai_pct"], expected, places=6)
-        self.assertEqual(result["result"], "Failed")  # the rising basket beat it
+        self.assertEqual((result["result"], result["trades"]), ("Failed", 1))  # the rising basket beat it
+        self.cfg["ai"]["min_trades"] = 2
+        self.assertEqual(picks.grade(self.cfg, self.raw, saved)["result"], "Inconclusive")

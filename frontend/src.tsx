@@ -47,6 +47,7 @@ const pages = {
   Strategies: Layers,
   Backtesting: FlaskConical,
   "Forward testing": Activity,
+  "AI research": Bot,
   "AI trial": Bot,
   "Paper trading": Send,
   History: History,
@@ -63,7 +64,12 @@ type Options = {
   loss: number;
 };
 const label = (run: Data) =>
-  run.universe + " · " + run.risk_profile + " · " + run.id;
+  run.universe +
+  " · " +
+  run.risk_profile +
+  " · " +
+  run.id +
+  (run.final_check ? " � final check" : "");
 const descriptions: Record<string, string> = {
   Backtesting:
     "Replay the three daily rules against cash, SPY and an equal starting basket.",
@@ -255,7 +261,6 @@ function useAction() {
 }
 function Paper({ init }: { init: Data }) {
   const [plan, set] = useState<Data>(),
-    [test, setTest] = useState<Data>(),
     [sent, setSent] = useState("");
   const { busy, run, alert } = useAction();
   const load = () => run(async () => set(await api("paper")));
@@ -311,7 +316,13 @@ function Paper({ init }: { init: Data }) {
           </button>
           <button
             className="primary"
-            disabled={busy || !admitted.length}
+            disabled={
+              busy ||
+              !admitted.length ||
+              !plan ||
+              !!plan.waiting?.length ||
+              !!sent
+            }
             onClick={() =>
               confirm(
                 `Send ${orders.length} paper order(s) to Alpaca for today?`,
@@ -347,53 +358,11 @@ function Paper({ init }: { init: Data }) {
         </section>
       )}
       <section className="pad">
-        <div className="bar">
-          <h3>Equal portfolio backtest</h3>
-          <button
-            disabled={busy}
-            onClick={() =>
-              run(async () =>
-                setTest(
-                  await api("portfolio", {
-                    group: "Watchlist",
-                    risk: init.risk,
-                    settings: {
-                      cash: init.paper?.budget || init.cash,
-                      bps: init.bps,
-                      cap: init.cap,
-                      loss: init.loss,
-                      orders: init.orders,
-                    },
-                  }),
-                ),
-              )
-            }
-          >
-            Run on cached Watchlist
-          </button>
-        </div>
         <p>
-          Each strategy replays on its share of the budget. The portfolio-wide
-          pause is not simulated.
+          Every saved backtest includes an Equal portfolio row: these strategies
+          (or all of them, before any is admitted) splitting one budget, with
+          the portfolio-wide pause.
         </p>
-        {test && (
-          <>
-            <Table
-              data={test.summary.map((x: Data) => ({
-                rule: x.rule,
-                net: pct(x.return_pct),
-                drop: pct(x.drawdown_pct),
-                Sharpe: x.sharpe,
-              }))}
-            />
-            <Plot
-              rows={test.equity}
-              primary="Equal portfolio"
-              options={["SPY", ...test.names]}
-              defaults={["SPY"]}
-            />
-          </>
-        )}
       </section>
     </>
   );
@@ -442,6 +411,9 @@ function AiTrial({ init }: { init: Data }) {
             <Metric label="Picked · missed">
               {g.picks} · {g.missed}
             </Metric>
+            <Metric label="Separate trades">
+              {g.trades} / {g.min_trades}
+            </Metric>
             <Metric label="AI net">{pct(g.ai_pct)}</Metric>
             {Object.entries(g.benchmarks).map(([k, v]) => (
               <Metric key={k} label={k}>
@@ -480,6 +452,191 @@ function AiTrial({ init }: { init: Data }) {
     </>
   );
 }
+function Research({ reload }: { reload: () => Promise<void> }) {
+  const [state, set] = useState<Data>(),
+    [done, setDone] = useState("");
+  const { busy, run, alert } = useAction();
+  const load = async () => set(await api("research"));
+  const running = state?.progress.running;
+  useEffect(() => {
+    run(load);
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => load().catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [running]);
+  function act(
+    action: string,
+    payload: Data,
+    message: string | ((result: any) => string),
+  ) {
+    run(async () => {
+      setDone("");
+      const result = await api(action, payload);
+      await load();
+      await reload();
+      setDone(typeof message === "string" ? message : message(result));
+    });
+  }
+  const p = state?.progress;
+  const checks = (e: Data) =>
+    e.checks.map((c: Data) => ({
+      check: c.check,
+      passed: c.passed ? "yes" : "no",
+      detail: c.detail,
+    }));
+  return (
+    <>
+      {alert}
+      {done && (
+        <div role="status" className="success">
+          {done}
+        </div>
+      )}
+      <section className="pad">
+        <h2>AI research team</h2>
+        <p>
+          A run repeats research passes until {state?.want} strategies survive
+          every check, or {state?.passes} passes are used. Each pass, claude -p
+          on your Claude subscription searches research published before{" "}
+          {state?.lockbox} for one new daily strategy idea for the{" "}
+          {state?.group} group, and the skeptic tries to break it: at least 3
+          training years, nearby settings, held-out years up to {state?.lockbox}
+          , another group, higher costs, without the best stock, an extra day of
+          delay and a tighter drawdown limit. New rules use a limited formula
+          language with current and past prices. Training, held-out and locked
+          periods each require at least 10 separate trades for AI proposals.
+          Survivors wait below for your approval. Nothing here sends orders.
+          Each pass takes about a minute and uses your plan's usage.
+        </p>
+        <p>
+          Years from {state?.lockbox} on are locked. Approving opens them once
+          for that strategy: it joins the list only if it also beats SPY there.
+          The AI never sees how the locked years went, but it may still remember
+          those years from its training, so real forward trials stay the final
+          test. The adjusted p-value estimates how unusual the held-out Sharpe
+          advantage is after accounting for all settings tested. Smaller values
+          indicate stronger evidence. This estimate is advisory and does not
+          determine approval.
+        </p>
+        <div className="inline">
+          <button
+            className="primary"
+            disabled={busy || running}
+            onClick={() => act("research-run", {}, "Research run started.")}
+          >
+            <Play />
+            {running ? "Researching…" : "Start research run"}
+          </button>
+          {running && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                act("research-stop", {}, "Stopping after the current pass.")
+              }
+            >
+              Stop
+            </button>
+          )}
+        </div>
+        {p?.step && <p>{p.step}</p>}
+        {p?.error && <p className="Warning">Run ended: {p.error}</p>}
+        {p?.results?.length > 0 && (
+          <Table
+            data={p.results.map((r: Data) => ({
+              idea: r.name || "unusable reply",
+              result: r.verdict || r.error,
+            }))}
+          />
+        )}
+      </section>
+      {state &&
+        Object.entries(state.candidates).map(([name, e]: [string, any]) => (
+          <section key={name} className="pad">
+            <h3>
+              Ready for approval: {name} ({e.spec.type})
+            </h3>
+            <p>{e.note}</p>
+            <Table data={checks(e)} />
+            <p>{e.confidence}</p>
+            <pre>{JSON.stringify(e.spec, null, 2)}</pre>
+            <div className="inline">
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() =>
+                  confirm(
+                    `Open the locked years for ${name}? This happens once: a miss dismisses it for good.`,
+                  ) &&
+                  act("research-approve", { name }, (r) =>
+                    r.passed
+                      ? `${name} passed the locked years (${r.detail}) and joined the strategy list.`
+                      : `${name} missed the locked years (${r.detail}) and was dismissed.`,
+                  )
+                }
+              >
+                Approve
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  act("research-dismiss", { name }, name + " dismissed.")
+                }
+              >
+                Dismiss
+              </button>
+            </div>
+          </section>
+        ))}
+      {state && Object.keys(state.added).length > 0 && (
+        <section>
+          <h3>Approved AI strategies</h3>
+          {Object.entries(state.added).map(([name, spec]: [string, any]) => (
+            <div className="bar" key={name}>
+              <span>
+                <b>{name}</b> · <code>{JSON.stringify(spec)}</code>
+              </span>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  confirm(`Remove ${name} from the strategy list?`) &&
+                  act("research-remove", { name }, name + " removed.")
+                }
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+      {state && (
+        <section>
+          <h3>Research log</h3>
+          <Table
+            data={state.log.map((e: Data) => ({
+              date: e.time.slice(0, 10),
+              strategy: e.name,
+              settings: Object.entries(e.spec)
+                .filter(([k]) => !["type", "min_trades", "control"].includes(k))
+                .map(([k, v]) => k + " " + JSON.stringify(v))
+                .join(", "),
+              type: e.spec.type,
+              verdict: e.verdict,
+              evidence: e.confidence || "Unavailable",
+              failed:
+                e.checks
+                  .filter((c: Data) => !c.passed)
+                  .map((c: Data) => c.check)
+                  .join(", ") || "none",
+              idea: e.note,
+            }))}
+          />
+        </section>
+      )}
+    </>
+  );
+}
 function Setup({
   page,
   init,
@@ -495,7 +652,7 @@ function Setup({
   reload: () => Promise<void>;
   go: (p: Page) => void;
 }) {
-  const [group, setGroup] = useState("Watchlist"),
+  const [group, setGroup] = useState<string>(init.default_group),
     [risk, setRisk] = useState<string>(init.risk),
     [file, setFile] = useState<File>();
   const [error, setError] = useState(""),
@@ -532,6 +689,18 @@ function Setup({
   });
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const final =
+      (e.nativeEvent as SubmitEvent).submitter?.getAttribute("name") ===
+      "final";
+    if (
+      final &&
+      !confirm(
+        "Run the held-out years from " +
+          init.holdout +
+          "? This is logged. Once you have seen these years, tuning the same strategies again makes them a weaker test.",
+      )
+    )
+      return;
     const values = Object.fromEntries(
       [...new FormData(e.currentTarget)]
         .filter(([k]) => k)
@@ -567,7 +736,7 @@ function Setup({
         message("Trial registered.");
         return;
       }
-      await api("compare", payload);
+      await api("compare", { ...payload, final });
       await reload();
       go("Overview");
     });
@@ -600,14 +769,14 @@ function Setup({
       {!prefs && (
         <section className="bar">
           <span>
-            Alpaca SIP ·{" "}
+            Alpaca SIP �{" "}
             {init.cache.end
               ? "Cached through " + init.cache.end
               : "No cached sessions"}
             {init.cache.massive_sessions?.length > 0 && (
               <span className="Warning">
                 {" "}
-                · Massive filled {init.cache.massive_sessions.join(", ")} until
+                � Massive filled {init.cache.massive_sessions.join(", ")} until
                 Alpaca recovers
               </span>
             )}
@@ -631,7 +800,7 @@ function Setup({
               })
             }
           >
-            {busy ? "Working…" : "Refresh Alpaca data"}
+            {busy ? "Working�" : "Refresh Alpaca data"}
           </button>
         </section>
       )}
@@ -639,7 +808,7 @@ function Setup({
         <section>
           <div className="bar">
             <span>
-              Massive · Daily closes {check.session} ·{" "}
+              Massive � Daily closes {check.session} �{" "}
               {check.total
                 ? `${check.matched}/${check.total} within $0.01 of SIP`
                 : check.state}
@@ -664,12 +833,12 @@ function Setup({
           )}
           {check.missing?.length > 0 && (
             <p className="Warning">
-              Missing from Massive · {check.missing.join(", ")}
+              Missing from Massive � {check.missing.join(", ")}
             </p>
           )}
           {check.differences?.map((d: Data) => (
             <p className="Warning" key={d.symbol}>
-              {d.symbol} · Alpaca SIP ${d.alpaca} · Massive ${d.massive}
+              {d.symbol} � Alpaca SIP ${d.alpaca} � Massive ${d.massive}
             </p>
           ))}
         </section>
@@ -721,6 +890,22 @@ function Setup({
                   : "Daily comparison"}
           </h2>
           <p>{descriptions[page]}</p>
+          {page === "Backtesting" && (
+            <p>
+              Backtests stop before {init.holdout}. Later years are held out for
+              the Final check · {init.tried} strategy settings tried so far ·{" "}
+              {init.final_checks} final check
+              {init.final_checks === 1 ? "" : "s"} used (including skeptic
+              checks).
+            </p>
+          )}
+          {page === "Backtesting" && init.rechecked.length > 0 && (
+            <p className="Warning">
+              Already final-checked with these settings:{" "}
+              {init.rechecked.join(", ")}. Another final check on them is no
+              longer a clean test.
+            </p>
+          )}
           <form key={version} onSubmit={submit}>
             {prefs ? (
               <div className="fields">
@@ -790,6 +975,12 @@ function Setup({
                   ))}
                 </div>
                 <small>SPY is a benchmark only.</small>
+                {init.hindsight.includes(group) && (
+                  <p className="Warning">
+                    Picked with hindsight: these are today's winners, so past
+                    results look better than a real trader would have seen.
+                  </p>
+                )}
               </>
             )}
             {forward ? (
@@ -823,6 +1014,11 @@ function Setup({
                         ? "Run simulation"
                         : "Compare strategies"}
               </button>
+              {page === "Backtesting" && (
+                <button name="final" disabled={busy}>
+                  Final check
+                </button>
+              )}
               {prefs && (
                 <button
                   type="button"
@@ -1203,6 +1399,8 @@ function App() {
               <MarketChart init={init} />
             ) : page === "Paper trading" ? (
               <Paper init={init} />
+            ) : page === "AI research" ? (
+              <Research reload={reload} />
             ) : page === "AI trial" ? (
               <AiTrial init={init} />
             ) : setup ? (

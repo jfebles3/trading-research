@@ -68,6 +68,21 @@ class ForwardTests(unittest.TestCase):
         self.clock.return_value = datetime(2026, 7, 25, tzinfo=timezone.utc)
         self.assertEqual(forward.evaluate(self.trial, lambda: split)["sessions"], 5)
 
+    def test_daily_update_grades_new_sessions_once(self):
+        from trading_research import daily_update
+        self.clock.return_value = datetime(2026, 7, 14, 12, tzinfo=timezone.utc)
+        self.enterContext(patch.object(daily_update, "attempted", {}))
+        self.enterContext(patch.object(daily_update.data, "source", lambda *a: self.raw.iloc[:-9]))
+        daily_update.grade({"end": "2026-07-13", "massive_sessions": ["2026-07-13"]})
+        self.assertIsNone(forward.latest(self.trial))  # waits for Alpaca to replace Massive rows
+        daily_update.grade({"end": "2026-07-13"})
+        self.assertEqual(forward.latest(self.trial)["sessions"], 2)
+        daily_update.grade({"end": "2026-07-13"})
+        self.assertEqual([r["event"] for r in forward.history()].count("Evaluated"), 1)
+        with patch.object(forward, "fingerprint", return_value="different"):
+            daily_update.grade({"end": "2026-07-14"})
+        self.assertEqual(forward.history()[0]["event"], "Update failed")
+
     def test_frozen_engine_and_failed_registration(self):
         with self.assertRaises(ValueError):
             forward.register(self.plan, self.symbols, "Sample", "moderate", sessions=0)

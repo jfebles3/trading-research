@@ -18,12 +18,28 @@ bps = 5
 delay = 1
 gap_reserve = 0.01
 default_risk = "moderate"
+# Group the Backtesting page starts on.
+default_group = "Sector ETFs"
+# Groups picked with hindsight (today's winners). Their backtests look better than reality, so the app warns.
+hindsight_groups = ["Watchlist"]
+# Backtests stop the day before this date. The years after it are checked only with the logged Final check,
+# so they stay an honest test of strategies tuned on earlier years.
+holdout_start = "2023-01-01"
+# AI research checks every idea on holdout_start up to this date. The years after it stay locked and are
+# opened once per strategy, when you approve it, because checking many ideas on the same years wears them out.
+lockbox_start = "2025-01-01"
+# The skeptic's "Other group" check for each group. A group not listed uses the first group that is not hindsight.
+other_group = { "Asset classes" = "Global assets", "Global assets" = "Asset classes" }
 
 # Named stock groups for backtests and trials. Add as many as you like. Each needs SPY as the benchmark.
 # These never change the [limits] watchlist that paper orders may trade.
 [groups]
 Watchlist = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "SPY", "QQQ"]
 "Sector ETFs" = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY"]
+# Stocks, bonds, gold, commodities and real estate, picked by category, not by past results. A rule can step
+# out of stocks here, which sector ETFs never allow. Global assets is a second set of funds for the same idea.
+"Asset classes" = ["QQQ", "IWM", "EFA", "EEM", "TLT", "IEF", "GLD", "DBC", "VNQ", "SPY"]
+"Global assets" = ["VTI", "VEA", "VWO", "AGG", "SHY", "LQD", "IAU", "GSG", "IYR", "SPY"]
 
 # Strategies compared in every run. The name is yours. `type` picks the code file in
 # trading_research/strategies/, and the other numbers are its periods in sessions. Copy a block to
@@ -81,4 +97,8 @@ budget = 5000
 # `group` before each session opens. Graded over [trials] sessions against [trials] benchmarks.
 [ai]
 group = "Watchlist"
+# Group the AI research run searches and the skeptic tests on.
+research_group = "Asset classes"
 max_picks = 3
+# Separate positions the AI must open and close before a verdict, like `min_trades` for strategies.
+min_trades = 20

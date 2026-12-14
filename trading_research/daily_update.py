@@ -11,6 +11,9 @@ import exchange_calendars as xc
 import pandas as pd
 
 from trading_research import data, alpaca_history, massive_check, massive_fallback
+from trading_research.backtest import forward
+
+attempted = {}  # trial -> cache end already tried, so a failing trial is not retried every 15 minutes
 
 
 def target(now):
@@ -80,7 +83,26 @@ def update(force=False):
             massive_check.check(cached)
         except Exception as exc:
             print("Massive check failed:", type(exc).__name__, flush=True)
-        return cached
+    grade(cached)
+    return cached
+
+
+def grade(cached):
+    """Grade every open trial that has new completed sessions. Massive rows wait for Alpaca."""
+    end = cached.get("end")
+    if not end or cached.get("massive_sessions"):
+        return
+    for key, spec in forward.trials().items():
+        last = forward.latest(key)
+        start = spec["dates"][-spec["sessions"]]
+        finished = last and (last["end"] >= end or last["sessions"] >= spec["sessions"])
+        if attempted.get(key) == end or end < start or finished:
+            continue
+        attempted[key] = end
+        try:
+            forward.evaluate(key, lambda: data.source(data.DATA, "history", spec["symbols"]))
+        except Exception as exc:  # recorded in the trial log by evaluate
+            print("Trial", key[:8], "not graded:", exc, flush=True)
 
 
 def start():
