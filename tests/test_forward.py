@@ -54,6 +54,17 @@ class ForwardTests(unittest.TestCase):
             forward.evaluate(self.trial, lambda: self.raw)
         self.assertEqual([row["event"] for row in forward.history()].count("Update failed"), 5)
 
+    def test_later_split_keeps_graded_rows(self):
+        self.clock.return_value = datetime(2026, 7, 14, 12, tzinfo=timezone.utc)
+        forward.evaluate(self.trial, lambda: self.raw.iloc[:-9])
+        # 2-for-1 MSFT split on 2026-07-14 re-adjusts every graded MSFT row.
+        split = self.raw.assign(lot=1.)
+        msft = split.symbol == "MSFT"
+        split.loc[msft, ["open", "high", "low", "close"]] /= 2
+        split.loc[msft & (split.date < "2026-07-14"), ["lot", "volume"]] = [2., 1000]
+        self.clock.return_value = datetime(2026, 7, 25, tzinfo=timezone.utc)
+        self.assertEqual(forward.evaluate(self.trial, lambda: split)["sessions"], 5)
+
     def test_frozen_engine_and_failed_registration(self):
         with self.assertRaises(ValueError):
             forward.register(self.plan, self.symbols, "Sample", "moderate", sessions=0)
