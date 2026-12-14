@@ -9,8 +9,8 @@ import uuid
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 
-import guardrails
-from broker import NotFound, Rejected
+from trading_research.paper import guardrails
+from trading_research.paper.broker import NotFound, Rejected
 
 FINAL = {"filled", "canceled", "rejected", "expired", "replaced", "not_found"}
 NOT_SENT_AFTER = 120  # seconds; a request still in flight could appear at Alpaca shortly after a timeout

@@ -4,7 +4,7 @@ The model never sees or edits these values at runtime. It only gets told when
 an order was blocked and why. The values come from config.toml.
 """
 import math
-import config
+from trading_research import config
 
 
 def finite(value):

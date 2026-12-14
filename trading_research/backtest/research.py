@@ -6,7 +6,7 @@ import re
 import numpy as np
 import pandas as pd
 
-import guardrails
+from trading_research.strategies.daily import RULES, signals
 
 
 @dataclass(frozen=True)
@@ -18,20 +18,27 @@ class Plan:
     bps: float = 5
     delay: int = 1
     starting_cash: float = 5_000
-    cap: float = guardrails.MAX_POSITION_PCT
-    max_orders: int = guardrails.MAX_ORDERS_PER_RUN
-    loss_limit: float = guardrails.DAILY_LOSS_LIMIT_PCT
+    cap: float = 0.10
+    max_orders: int = 3
+    loss_limit: float = 0.02
+    relative_period: int = 20
+    gap_reserve: float = 0.01
+    warn: float | None = None
+    pause: float | None = None
 
     def __post_init__(self):
         if not all(type(n) is int and n >= 1 for n in
-                   (self.delay, self.fast, self.slow, self.breakout, self.exit_days, self.max_orders)):
+                   (self.delay, self.fast, self.slow, self.breakout, self.exit_days, self.relative_period, self.max_orders)):
             raise ValueError("periods, delay and order count must be positive integers")
+        values = (self.bps, self.cap, self.loss_limit, self.starting_cash, self.gap_reserve)
+        if any(type(v) not in (float, int) or not math.isfinite(v) for v in values):
+            raise ValueError("research amounts must be finite numbers")
+        if self.warn is not None or self.pause is not None:
+            if not all(type(v) in (float, int) for v in (self.warn, self.pause)) or not 0 < self.warn < self.pause <= 1:
+                raise ValueError("drawdown requires 0 < warn < pause <= 1")
         if not (self.fast < self.slow and 0 <= self.bps <= 500 and 0 < self.cap <= 1
-                and 0 < self.loss_limit <= 1 and guardrails.positive(self.starting_cash)):
+                and 0 < self.loss_limit <= 1 and self.starting_cash > 0 and 0 <= self.gap_reserve < 1):
             raise ValueError("invalid research settings")
-
-
-RULES = ("Crossover", "Relative strength", "Breakout")
 
 
 def validate(data):
@@ -69,23 +76,6 @@ def validate(data):
         row = d[invalid].iloc[0]
         raise ValueError(f"Check OHLC, volume or possible split/spike for {row.symbol} on {row.date.date()}")
     return d
-
-
-def signals(close, plan, rule):
-    """Return event masks at the close. SPY supplies the benchmark only."""
-    c = close.drop(columns="SPY")
-    if rule == "Breakout":
-        buy = c > c.rolling(plan.breakout).max().shift(1)
-        sell = c < c.rolling(plan.exit_days).min().shift(1)
-    elif rule in ("Crossover", "Relative strength"):
-        spread = c.rolling(plan.fast).mean() - c.rolling(plan.slow).mean()
-        buy = (spread > 0) & (spread.shift() <= 0)
-        sell = (spread < 0) & (spread.shift() >= 0)
-        if rule == "Relative strength":
-            buy &= c.pct_change(20).gt(close.SPY.pct_change(20), axis=0)
-    else:
-        raise ValueError("Unknown rule")
-    return buy, sell
 
 
 def metrics(equity, initial):
@@ -127,7 +117,7 @@ def replay(data, rule, start, plan=Plan(), end=None):
     dates = close.index
     first = int(dates.searchsorted(pd.Timestamp(start)))
     last = int(dates.searchsorted(pd.Timestamp(end), side="right")) if end else len(dates)
-    if first < max(plan.slow, plan.breakout, plan.exit_days, 20) + plan.delay or last <= first:
+    if first < max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay or last <= first:
         raise ValueError("Supply enough completed sessions before the chosen start and at least one test day.")
     opens = opening[symbols].to_numpy()
     closes = close[symbols].to_numpy()
@@ -137,7 +127,8 @@ def replay(data, rule, start, plan=Plan(), end=None):
     qty = np.zeros(len(symbols))
     basis = np.zeros(len(symbols))
     income = np.zeros(len(symbols))
-    equity = cash = plan.starting_cash
+    peak = equity = cash = plan.starting_cash
+    paused = warned = False
     fee = plan.bps / 10000
     journal, curve, deferred = [], [], {}
     for i in range(first, last):
@@ -146,6 +137,11 @@ def replay(data, rule, start, plan=Plan(), end=None):
         income += dividend
         cash += dividend.sum()
         mark = cash + qty @ opens[i]
+        # Check opening gaps and prior closes before admitting exposure. Exits stay enabled.
+        if plan.pause is not None:
+            low = min(mark, equity)
+            paused |= bool(low <= peak * (1 - plan.pause))
+            warned |= bool(low <= peak * (1 - plan.warn))
         allowed = mark > equity * (1 - plan.loss_limit)
         budget = plan.cap * min(equity, mark)
         # Exit first. Alphabetical tie-breaks never use today's later returns.
@@ -162,12 +158,15 @@ def replay(data, rule, start, plan=Plan(), end=None):
                 trade["status"] = "order cap"
                 continue
             if side == "buy":
+                if paused:
+                    trade["status"] = "drawdown pause"
+                    continue
                 if not allowed:
                     trade["status"] = "loss limit"
                     continue
-                # Reserve 1% for gaps before the opening quote. Never resize at the open.
+                # Reserve a buffer for gaps before the opening quote. Never resize at the open.
                 lot = steps[i, k]  # number of adjusted units in one then-tradable share
-                units = lot * int(plan.cap * equity / (lot * closes[i-1, k] * 1.01 * (1 + fee)))
+                units = lot * int(plan.cap * equity / (lot * closes[i-1, k] * (1 + plan.gap_reserve) * (1 + fee)))
                 if units < lot or units * price * (1 + fee) > min(cash, budget):
                     trade["status"] = "no capacity"
                     continue
@@ -185,6 +184,10 @@ def replay(data, rule, start, plan=Plan(), end=None):
             trade.update(qty=round(units / steps[i, k], 6), open=price * steps[i, k], cost=price * units * fee)
         invested = qty @ closes[i]
         equity = cash + invested
+        peak = max(peak, equity)
+        if plan.pause is not None:
+            paused |= bool(equity <= peak * (1 - plan.pause))
+            warned |= bool(equity <= peak * (1 - plan.warn))
         curve.append((equity, cash, invested / equity, int((qty > 0).sum())))
     daily = pd.DataFrame(curve, columns=["equity", "cash", "exposure", "positions"], index=dates[first:last])
     daily["return"] = daily.equity.pct_change().fillna(daily.equity.iloc[0] / plan.starting_cash - 1)
@@ -203,6 +206,8 @@ def replay(data, rule, start, plan=Plan(), end=None):
                "cost": float(trades.cost.sum()), "blocked": int((trades.status != "filled").sum()),
                "exposure_pct": daily.exposure.mean() * 100,
                "stress_pct": cutoff, "tail_mean_pct": tail}
+    if plan.pause is not None:
+        summary.update(warned=warned, paused=paused)
     return summary, daily, trades
 
 

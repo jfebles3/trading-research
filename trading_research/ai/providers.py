@@ -58,14 +58,3 @@ def completion(messages, tools=None, timeout=120):
         return msg
     except (ValueError, IndexError, KeyError, TypeError):
         raise RuntimeError("Incomplete response from the chat endpoint.") from None
-
-
-def company(symbol):
-    key = os.getenv("FMP_API_KEY")
-    if not key:
-        raise RuntimeError("Add FMP_API_KEY to your local .env file and restart for company research.")
-    query = urllib.parse.urlencode({"symbol": symbol, "apikey": key})
-    data = request("https://financialmodelingprep.com/stable/profile?" + query)
-    if not (isinstance(data, list) and data and isinstance(data[0], dict) and data[0].get("symbol") == symbol):
-        raise RuntimeError("Company profile unavailable for this symbol or plan.")
-    return {k: data[0].get(k) for k in ("companyName", "sector", "industry", "marketCap", "currency")}

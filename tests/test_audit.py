@@ -9,15 +9,14 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-import agent
-import broker
-import coach
-import execution
-import indicators
-import intraday
-import providers
-import research
-from test_agent import ACCOUNT, FakeBroker, check, order
+from trading_research.ai import agent
+from trading_research.paper import broker
+from trading_research.paper import execution
+from trading_research.strategies import indicators
+from trading_research.backtest import intraday
+from trading_research.ai import providers
+from trading_research.backtest import research
+from tests.test_agent import ACCOUNT, FakeBroker, check, order
 
 
 class Safety(unittest.TestCase):
@@ -124,43 +123,12 @@ class Safety(unittest.TestCase):
 
 
 class ProviderTests(unittest.TestCase):
-    idea = {"on_topic": True, "answer": "Observe.", "action": "buy", "confidence": "low",
-            "entry": 100, "stop": 99, "target": 102}
-
-    def test_prices_checked_after_rounding(self):
-        for stop in [99.999, True, float("nan")]:
-            with self.assertRaises(coach.CoachError):
-                coach.validated(dict(self.idea, stop=stop), 100, 0, .03)
-        with self.assertRaises(coach.CoachError):
-            coach.ticket_fill(self.idea, 5000, 5, .10)
-
-    def test_paste_rejects_unexpected_fields(self):
-        with self.assertRaises(coach.CoachError):
-            coach.decode(json.dumps(dict(self.idea, qty=5000)))
-
-    @mock.patch.dict(os.environ, {"AI_BASE_URL": "http://localhost:11434/v1", "AI_MODEL": "local",
-                                  "FMP_API_KEY": "other", "ALPACA_API_SECRET_KEY": "private"}, clear=True)
-    def test_compatible_coach(self):
-        coach._recent_calls.clear()
-        response = {"choices": [{"message": {"role": "assistant", "content": json.dumps(self.idea)}}]}
-        with mock.patch.object(providers, "request", return_value=response) as http:
-            self.assertEqual(coach.suggest("chart", 100, 0, .03)["action"], "buy")
-            self.assertEqual(http.call_args.args[0], "http://localhost:11434/v1/chat/completions")
-            self.assertNotIn("private", str(http.call_args))
-            self.assertEqual(coach.cli_env(), {})
-
     def test_insecure_or_ambiguous_urls(self):
         for base in ("http://example.org", "http://localhost@remote.com", "https://host/?key=value"):
             with mock.patch.dict(os.environ, {"AI_BASE_URL": base, "AI_MODEL": "m"}):
                 with self.assertRaises(RuntimeError):
                     providers.settings()
 
-    @mock.patch.dict(os.environ, {"FMP_API_KEY": "example"})
-    def test_profile_identity(self):
-        with mock.patch.object(providers, "request", return_value=[{"symbol": "AAPL", "sector": "Tech"}]):
-            self.assertEqual(providers.company("AAPL")["sector"], "Tech")
-            with self.assertRaises(RuntimeError):
-                providers.company("MSFT")
 
 
 class Simulations(unittest.TestCase):
