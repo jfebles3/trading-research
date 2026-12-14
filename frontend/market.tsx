@@ -394,13 +394,15 @@ function Candles({
 }
 
 export function MarketChart({ init }: { init: Data }) {
-  const closes = useData<Record<string, number>>("closing-prices", {
-    end: init.cache.refreshed,
-  });
   const [lists, setLists] = useState<Lists>(),
     [draft, write] = useState(""),
     [note, warn] = useState(""),
     symbols = lists?.symbols ?? [];
+  // The list is part of the key so an added ticker fetches its close.
+  const closes = useData<Record<string, number>>("closing-prices", {
+    end: init.cache.refreshed,
+    symbols,
+  });
   const [symbol, select] = useState(""),
     [frame, change] = useState("1D"),
     [feed, onFeed] = useState<Snapshot>(),
@@ -549,8 +551,8 @@ export function MarketChart({ init }: { init: Data }) {
         before confirmation. Close is the last cached SIP close. Time-stamped
         watchlist prices are IEX trades. Daily research uses completed SIP
         sessions only. Edit this list freely: it never changes research groups
-        or order limits. Tickers outside the research cache show IEX candles
-        only.
+        or order limits. Tickers outside the research cache load SIP daily
+        history for the chart only.
       </p>
     </>
   );

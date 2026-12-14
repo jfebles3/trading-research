@@ -113,10 +113,20 @@ def recent(symbol, before=None):
 
 def daily(symbol):
     if not data.available([symbol]):
-        return []
+        return fetched(symbol, data.manifest().get("end") or str(datetime.now(NY).date() - timedelta(days=1)))
     frame = data.source(data.DATA, "history", [symbol])
     frame["time"] = frame.date.dt.strftime("%Y-%m-%d")
     return frame[["time", "open", "high", "low", "close", "volume"]].to_dict("records")
+
+
+@lru_cache(maxsize=64)
+def fetched(symbol, end):
+    """Chart-only SIP daily bars through `end` for tickers outside the research cache. Never saved."""
+    params = dict(symbols=symbol, timeframe="1Day", feed="sip", adjustment="split", limit=10000, sort="asc",
+                  start="2016-01-01", end=str(datetime.fromisoformat(end).date() + timedelta(days=1)))
+    return [dict(time=datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(NY).strftime("%Y-%m-%d"),
+                 open=b["o"], high=b["h"], low=b["l"], close=b["c"], volume=b["v"])
+            for page in pages(client(), "/v2/stocks/bars", params) for b in page["bars"].get(symbol, [])]
 
 
 class Tape:
@@ -232,7 +242,24 @@ class Feed:
 feed = Feed()
 
 
+def closes():
+    """Last daily close for every cached ticker and every chart ticker."""
+    cached = data.manifest().get("symbols", [])
+    result = data.source(data.DATA, "history", cached).groupby("symbol").close.last().to_dict() if cached else {}
+    for symbol in symbols():
+        if symbol not in result:
+            try:
+                bars = daily(symbol)
+            except (RuntimeError, ValueError, OSError):  # one failed ticker shows "—" instead of hiding every close
+                continue
+            if bars:
+                result[symbol] = bars[-1]["close"]
+    return result
+
+
 def market(action, payload):
+    if action=="closing-prices":
+        return closes()
     if action=="chart-symbols":
         return lists()
     symbol = payload["symbol"]

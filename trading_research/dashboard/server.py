@@ -47,7 +47,7 @@ def prices(payload, symbols):
 
 
 def dispatch(action, payload):
-    if action in ("stream", "minutes", "candles", "chart-symbols", "add-symbol", "remove-symbol"):
+    if action in ("stream", "minutes", "candles", "chart-symbols", "add-symbol", "remove-symbol", "closing-prices"):
         from trading_research.dashboard.market import market
         return market(action, payload)
     if action == "cache":
@@ -57,12 +57,6 @@ def dispatch(action, payload):
     if action == "check-closes":
         with daily_update.exclusive():
             return massive_check.check(data.manifest(), force=True)
-    if action == "closing-prices":
-        symbols = data.manifest().get("symbols", [])
-        if not symbols:
-            return {}
-        daily = data.source(data.DATA, "history", symbols)
-        return daily.groupby("symbol").close.last().to_dict()
     if action == "analytics":
         folder = folders()[payload["id"]]
         meta = json.loads((folder / "settings.json").read_text(encoding="utf8"))
