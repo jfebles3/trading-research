@@ -1,4 +1,4 @@
-"""Settings from config.toml and Alpaca keys from .env."""
+"""Settings from config.toml and provider keys from .env."""
 import os
 import re
 import tomllib

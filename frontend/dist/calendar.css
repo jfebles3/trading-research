@@ -1,0 +1,311 @@
+.cal-toolbar,
+.cal-summary,
+.cal-summary > * {
+  display: flex;
+  align-items: center;
+}
+.cal-toolbar {
+  padding: 5px 13px;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.cal-toolbar .inline {
+  gap: 3px;
+}
+.cal-toolbar .tabs:last-child {
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+}
+.cal-toolbar button:disabled {
+  opacity: 0.35;
+}
+.cal-toolbar select {
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  font-size: 16px;
+  padding: 5px;
+}
+.cal-toolbar option {
+  background: var(--panel);
+}
+.cal-toolbar select:hover {
+  background: #252c3b;
+}
+.cal-summary {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 12px 0;
+}
+.cal-summary > * {
+  padding: 2px 18px;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+  font-weight: 400;
+  border: 0;
+  border-radius: 0;
+}
+.cal-summary > * + * {
+  border-left: 1px solid var(--line);
+}
+.cal-summary strong {
+  font-size: 21px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.cal-summary button small:last-child {
+  color: #91b3ff;
+}
+.month-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 12px;
+  align-items: start;
+}
+.month-wrap {
+  padding: 4px 14px;
+  overflow-x: auto;
+}
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 0.96fr);
+  gap: 6px;
+  margin: 6px 0;
+}
+.month-wrap .cal-week {
+  min-width: 643px;
+}
+.cal-week > small {
+  text-align: center;
+  padding: 2px 0 4px;
+}
+.session,
+.blank,
+.week-total {
+  border-radius: 5px;
+  min-height: 86px;
+  padding: 9px 11px;
+}
+.session,
+.week-total {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.35;
+}
+.session {
+  color: #f4f6fc;
+  position: relative;
+}
+.session > span {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  font-size: 13px;
+  justify-content: space-between;
+  color: #e2e8f1;
+}
+.session small,
+.session > span small {
+  color: #c7d3dc;
+  font-size: 12px;
+}
+.session strong,
+.week-total strong {
+  font-size: clamp(14px, 1.04vw, 18px);
+  font-weight: 600;
+  margin-top: 3px;
+}
+.session[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px #79a3ff;
+}
+button.session:hover {
+  outline: 1px solid #adc6f5;
+  outline-offset: -1px;
+}
+.blank {
+  background: #161b26;
+  color: #768197;
+  font-size: 13px;
+}
+.blank:empty {
+  background: none;
+}
+.week-total {
+  background: #1b2130;
+  align-items: center;
+}
+.week-total strong {
+  margin: 0;
+}
+.calendar-body p,
+.day-info p,
+.info p {
+  font-size: 13px;
+  padding: 12px 16px;
+  max-width: none;
+}
+.heat-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.heat-key span {
+  display: block;
+  width: 48px;
+  height: 9px;
+  background: linear-gradient(to right, #933c50, #542a39, #242b39);
+}
+.heat-key span + span {
+  background: linear-gradient(to right, #242b39, #19473f, #157563);
+}
+.day-info h3,
+.transaction > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.day-info h3 svg {
+  color: #87adff;
+}
+.day-info .balance {
+  padding-bottom: 6px;
+}
+.day-info dl {
+  margin: 0;
+  padding: 6px 16px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.day-info dl div {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.day-info dt {
+  color: var(--dim);
+}
+.day-info dd {
+  margin: 0;
+}
+.transaction {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.transaction > div + div {
+  margin-top: 6px;
+}
+.transaction b {
+  font-weight: 500;
+}
+.transaction svg {
+  color: #8bafff;
+}
+.year-grid {
+  padding: 8px 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 22px;
+}
+.year-grid .cal-week {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 4px 0;
+  gap: 4px;
+}
+.year-grid .session,
+.year-grid .blank {
+  min-height: 28px;
+  font-size: 12px;
+  padding: 2px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  flex-direction: row;
+  gap: 3px;
+}
+.year-grid .session > span {
+  width: auto;
+  font-size: 12px;
+}
+.year-grid .cal-week > small {
+  padding: 0;
+  font-size: 11px;
+}
+.month-link {
+  width: 100%;
+  padding-inline: 2px;
+  font-size: 14px;
+}
+@media (max-width: 1370px) {
+  .month-layout {
+    grid-template-columns: minmax(0, 1fr) 255px;
+  }
+  .session,
+  .week-total,
+  .blank {
+    padding: 8px;
+  }
+  .transaction {
+    padding: 10px;
+  }
+  .cal-summary > * {
+    padding: 2px 12px;
+  }
+  .year-grid {
+    gap: 10px 14px;
+  }
+}
+@media (max-width: 1080px) {
+  .month-layout {
+    grid-template-columns: 1fr;
+  }
+  .year-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cal-summary strong {
+    font-size: 18px;
+  }
+  .cal-summary small {
+    font-size: 11px;
+  }
+  .calendar-sub select {
+    max-width: 380px;
+  }
+  .day-info {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .day-info .bar,
+  .day-info p {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 820px) {
+  .year-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cal-summary {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .calendar-sub select {
+    max-width: 100%;
+  }
+  .day-info {
+    display: block;
+  }
+}
+@media (max-width: 580px) {
+  .year-grid {
+    grid-template-columns: 1fr;
+  }
+  .cal-summary {
+    grid-template-columns: 1fr;
+  }
+}

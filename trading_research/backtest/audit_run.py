@@ -2,10 +2,9 @@
 import argparse
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
-from trading_research.config import ROOT
-from trading_research.data import DATA, source
+from trading_research.data import DATA, source, manifest, archive_path
 
 import pandas as pd
 
@@ -20,17 +19,17 @@ SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY")
 def build(folder, output):
     def historical(symbols):
         frame = source(folder, "history", symbols)
-        return validate(frame[frame.date >= "2012-05-18"])
+        return validate(frame)
 
     data = historical(UNIVERSE)
     sectors = historical(SECTORS)
     micro = intraday.prepare(source(folder, "bars", UNIVERSE))
+    provider = manifest(folder)
     folder = output.parent / "ledgers"
     folder.mkdir(parents=True, exist_ok=True)
     # Keep the legacy report schema and settings independent of active user settings.
-    settings = json.loads((ROOT / "docs/archive/evidence.json").read_bytes())["plan"]
-    plan = Plan(**settings)
-    out = {"plan": settings, "universe": UNIVERSE, "daily": [], "intraday": [], "stress": [], "years": [],
+    plan = Plan()
+    out = {"plan": asdict(plan), "provider": provider, "universe": UNIVERSE, "daily": [], "intraday": [], "stress": [], "years": [],
            "dates": {}, "hash": {}, "curves": {}, "correlations": {}}
     out["sector_universe"] = SECTORS
     out["sectors"] = []
@@ -44,7 +43,7 @@ def build(folder, output):
         out["hash"][name] = hashlib.sha256(payload).hexdigest()
         out["dates"][name] = [str(frame.date.min().date()), str(frame.date.max().date()), frame.date.nunique()]
         (folder / f"{name}.csv").write_bytes(payload)
-    for label, start, end in [("Early", "2014-01-01", "2021-12-31"), ("Later", "2022-01-01", None)]:
+    for label, start, end in [("Early", "2017-01-01", "2021-12-31"), ("Later", "2022-01-01", None)]:
         curves = {}
         returns = {}
         for rule in RULES:
@@ -94,7 +93,7 @@ def build(folder, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, default=DATA)
-    parser.add_argument("--output", type=Path, default=ROOT / "logs" / "audit" / "results.json")
+    parser.add_argument("--output", type=Path, default=archive_path())
     args = parser.parse_args()
     args.output.parent.mkdir(exist_ok=True, parents=True)
     report = build(args.folder, args.output)

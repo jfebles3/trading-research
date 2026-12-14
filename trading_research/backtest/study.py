@@ -22,7 +22,14 @@ def study_plan(cfg, risk):
                 max_orders=limits["max_orders_per_run"], loss_limit=limits["daily_loss_limit_pct"])
 
 
-def compare(raw, plan, symbols):
+def engine_hash():
+    engine = hashlib.sha256()
+    for name in ("backtest/research.py", "backtest/study.py", "strategies/daily.py"):
+        engine.update((ROOT / "trading_research" / name).read_bytes())
+    return engine.hexdigest()
+
+
+def compare(raw, plan, symbols, *, forward_start=None):
     if not isinstance(symbols, list) or not all(isinstance(s, str) for s in symbols):
         raise ValueError("Expected a list of symbols")
     if len(set(symbols)) != len(symbols) or "SPY" not in symbols:
@@ -37,10 +44,12 @@ def compare(raw, plan, symbols):
     warmup = max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay
     if len(dates) <= warmup:
         raise ValueError(f"Provide at least {warmup + 1} shared daily sessions")
-    start = dates.iloc[warmup]
+    start = dates.iloc[warmup] if forward_start is None else pd.Timestamp(forward_start)
+    if start not in dates.values:
+        raise ValueError("Missing first session")
     rows, curves, journals = [], {}, []
     for rule in RULES:
-        stats, daily, trades = replay(data, rule, start, plan)
+        stats, daily, trades = replay(data, rule, start, plan, fresh_signals=forward_start is not None)
         rows.append({"rule": rule, **stats})
         curves[rule] = daily.equity
         journals.append(trades.assign(rule=rule))
@@ -49,10 +58,7 @@ def compare(raw, plan, symbols):
     for key in ("SPY", "Equal basket", "Cash"):
         rows.append({"rule": key, **metrics(curves[key], plan.starting_cash)})
     digest = hashlib.sha256(data.to_csv(index=False, lineterminator="\n").encode()).hexdigest()
-    engine = hashlib.sha256()
-    for name in ("backtest/research.py", "backtest/study.py", "strategies/daily.py"):
-        engine.update((ROOT / "trading_research" / name).read_bytes())
-    snapshot = {"engine_sha256": engine.hexdigest(),
+    snapshot = {"engine_sha256": engine_hash(),
                 "plan": asdict(plan), "symbols": symbols, "rules": RULES,
                 "start": str(start.date()), "end": str(dates.iloc[-1].date()), "data_sha256": digest}
     return snapshot, pd.DataFrame(rows), pd.DataFrame(curves), pd.concat(journals, ignore_index=True)

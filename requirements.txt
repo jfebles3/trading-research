@@ -3,3 +3,6 @@ pywebview>=6.2
 numpy>=1.26
 pandas>=2.2
 tzdata>=2024.1
+exchange-calendars>=4.13.4,<5
+websockets>=15,<19
+massive>=2.14,<3
