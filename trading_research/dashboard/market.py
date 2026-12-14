@@ -2,22 +2,69 @@
 from datetime import datetime, timedelta
 from functools import lru_cache
 import json
+import re
 import threading
 import time
+import urllib.parse
 
 import exchange_calendars as xc
 from websockets.sync.client import connect
 
 from trading_research import config, data
 from trading_research.alpaca_history import NY, pages
-from trading_research.paper.broker import AlpacaPaper
+from trading_research.paper.broker import PAPER_URL, AlpacaPaper, NotFound
 
 STREAM = "wss://stream.data.alpaca.markets/v2/iex"
+# The chart list lives here, not in config.toml, so editing it never changes research groups or order guardrails.
+CHARTS = config.ROOT / "logs" / "chart-symbols.json"
+
+
+def limit():
+    value = config.load().get("market", {}).get("stream_limit")
+    if type(value) is not int or value < 1:
+        raise ValueError("config.toml: market.stream_limit must be a whole number of at least 1")
+    return value
 
 
 def symbols():
+    """Saved chart list. Seeded once from the watchlist and sector ETFs."""
+    if CHARTS.exists():
+        return json.loads(CHARTS.read_text(encoding="utf8"))
     cfg = config.load()
-    return sorted(set(cfg["limits"]["watchlist"] + cfg["study"]["sector_etfs"]))
+    return list(dict.fromkeys(cfg["limits"]["watchlist"] + cfg["study"]["sector_etfs"]))[:limit()]
+
+
+def lists():
+    return dict(symbols=symbols(), limit=limit())
+
+
+def edit(symbol, add):
+    symbol = symbol.strip().upper()
+    names = symbols()
+    if add:
+        if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", symbol):
+            raise ValueError("Type a ticker like AMD.")
+        if symbol in names:
+            raise ValueError(f"{symbol} is already listed.")
+        if len(names) >= limit():
+            raise ValueError(f"The IEX feed allows {limit()} symbols (market.stream_limit). Remove one first.")
+        try:
+            asset = client()._call("GET", f"{PAPER_URL}/v2/assets/{urllib.parse.quote(symbol)}")
+        except NotFound:
+            raise ValueError(f"Alpaca has no ticker {symbol}.") from None
+        if asset.get("status") != "active" or asset.get("class") != "us_equity":
+            raise ValueError(f"{symbol} is not an active US stock or ETF.")
+        names.append(symbol)
+    elif symbol not in names:
+        raise ValueError(f"{symbol} is not listed.")
+    elif len(names) == 1:
+        raise ValueError("Keep at least one ticker.")
+    else:
+        names.remove(symbol)
+    CHARTS.parent.mkdir(parents=True, exist_ok=True)
+    CHARTS.write_text(json.dumps(names), encoding="utf8")
+    feed.resubscribe()
+    return lists()
 
 
 def client():
@@ -115,7 +162,13 @@ class Feed:
         self.until = 0
         self.state = "Connecting"
         self.generation = 0
+        self.stale = False
         self.tape = Tape()
+
+    def resubscribe(self):
+        """Reconnect with the new symbol list. A running listener returns within 3 seconds."""
+        with self.lock:
+            self.stale = True
 
     def snapshot(self, symbol):
         now = datetime.now(NY)
@@ -139,9 +192,11 @@ class Feed:
                                     secret=credentials["APCA-API-SECRET-KEY"])))
             if json.loads(ws.recv(timeout=6))[0].get("msg") != "authenticated":
                 raise PermissionError()
+            with self.lock:
+                self.stale = False
             names = symbols()
             ws.send(json.dumps(dict(action="subscribe", trades=names, bars=names, updatedBars=names)))
-            while time.monotonic()<self.until:
+            while time.monotonic()<self.until and not self.stale:
                 try:
                     batch = json.loads(ws.recv(timeout=3))
                 except TimeoutError:
@@ -178,9 +233,13 @@ feed = Feed()
 
 
 def market(action, payload):
+    if action=="chart-symbols":
+        return lists()
     symbol = payload["symbol"]
+    if action in ("add-symbol", "remove-symbol"):
+        return edit(symbol, action=="add-symbol")
     if symbol not in symbols():
-        raise ValueError("Select a configured symbol")
+        raise ValueError(f"{symbol} is not listed. Add it in the market view.")
     if action=="stream":
         return feed.snapshot(symbol)
     if action=="minutes":

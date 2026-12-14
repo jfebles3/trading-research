@@ -47,7 +47,7 @@ def prices(payload, symbols):
 
 
 def dispatch(action, payload):
-    if action in ("stream", "minutes", "candles"):
+    if action in ("stream", "minutes", "candles", "chart-symbols", "add-symbol", "remove-symbol"):
         from trading_research.dashboard.market import market
         return market(action, payload)
     if action == "cache":

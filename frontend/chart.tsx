@@ -76,6 +76,7 @@ export function Plot({
         textColor: "#aeb7cb",
         fontFamily: "Segoe UI, sans-serif",
         fontSize: 12,
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: "#202533" },

@@ -824,6 +824,33 @@ progress {
   background: #1e3054;
   color: #9ec1ff;
 }
+.ticker-row {
+  display: flex;
+}
+.ticker-row .remove {
+  border-bottom: 1px solid #262d3b;
+  border-radius: 0;
+  padding: 0 8px;
+  color: var(--dim);
+}
+.ticker-row .remove svg {
+  width: 14px;
+  height: 14px;
+}
+.add-symbol {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #262d3b;
+}
+.add-symbol input {
+  min-width: 0;
+  flex: 1;
+}
+.add-note {
+  display: block;
+  padding: 6px 14px;
+}
 @media (max-width: 950px) {
   .market {
     grid-template-columns: 1fr;
