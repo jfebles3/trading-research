@@ -82,6 +82,20 @@ Use split-adjusted prices, one row per symbol per session and a common calendar.
 
 **Intraday CSV** retains the exploratory opening-range replay. Use the 42 cached Alpaca mornings or supply five-minute bar start times in New York time from 09:30 through 11:00 inclusive. It is separate from daily comparisons and does not apply daily drawdown profiles.
 
+## AI trial
+
+Open **AI trial** and select **Get next session's pick** before 09:30 New York time. `claude -p` runs on your signed-in Claude subscription, with no tools and with `ANTHROPIC_API_KEY` removed so it never bills the paid API. It reads the cached daily data for the `[ai] group` (returns, moving averages, RSI and ATR) and picks up to `max_picks` long positions, or cash. The prices must run through the last completed session.
+
+Each pick is saved in `logs/ai-picks.sqlite3` with a timestamp and can never be redone, so a poor pick cannot be swapped for a better one. A reply that arrives after the open is discarded. Grading holds the picks from the session's open to the next open, charges `[study] bps` on every change, and counts a session without a saved pick as cash. After `[trials] sessions`, the trial passes only if it beat every `[trials] benchmarks` entry. The page also shows returns over picked sessions only. To pick unattended, schedule `python -m trading_research.ai.picks` before the open. It uses your subscription's usage limits. Nothing here sends orders.
+
+## Paper trading
+
+List strategies under `[paper] strategies` in config.toml to admit them. They split `[paper] budget` equally: that is the portfolio. Open **Paper trading** during market hours, check the preview, then select **Send today's paper orders**. Orders use the signals from the last completed close and go to the Alpaca paper account only, once per session. A second click on the same day is refused, and a run stops while earlier strategy orders are still unconfirmed.
+
+Each strategy's cash and holdings come from its own filled orders, so several strategies stay separate in one paper account. Use a paper account for this alone. Exits stay pending until filled. Each strategy pauses new buys at the `[study] default_risk` drawdown, and the whole portfolio pauses at `[drawdown] combined`. Every order still passes the guardrails in [guardrails.py](trading_research/paper/guardrails.py). Change the admitted list only while every strategy holds nothing.
+
+**Run on cached Watchlist** backtests the equal portfolio: each strategy replays on its share of the budget. The portfolio-wide pause is not simulated.
+
 ## Configuration
 
 Use **Settings** for session-only overrides or edit [config.toml](config.toml) for persistent defaults. Changes apply to new simulations and registrations. Default daily settings include $5,000 per strategy, 5 basis points per fill, whole shares, a 10% entry cap per symbol and three fills per session. The rules are long-only. SPY serves as a benchmark.
@@ -102,14 +116,14 @@ Each comparison saves settings, data and engine fingerprints, equity curves, met
 | [strategies](trading_research/strategies/) | Daily rules and indicators |
 | [backtest](trading_research/backtest/) | Simulation, comparison, metrics and run storage |
 | [dashboard](trading_research/dashboard/) | Report presentation and archive viewer |
-| [paper](trading_research/paper/) | Isolated Alpaca paper adapter, limits and order reconciliation |
-| [ai](trading_research/ai/) | Experimental model adapters, disconnected from the app |
+| [paper](trading_research/paper/) | Alpaca paper adapter, limits, order reconciliation and the strategy runner |
+| [ai](trading_research/ai/) | AI forward-trial picks and experimental model adapters |
 | [tests](tests/) | Offline tests with simulated brokers and models |
 
 Run `python -m unittest -q` in the project environment. After refreshing the default universes, run `python -m trading_research.backtest.audit_run` to rebuild **Archived study** from Alpaca under `logs/alpaca/audit/`. Its early window starts in 2017 after indicator warm-up.
 
 ## Scope
 
-The dashboard does not submit orders. The old coaching interface, manual tickets and standalone submission command have been retired. The paper and AI modules remain available for development. See the [research plan](docs/roadmap.md) for the next stages.
+The dashboard submits Alpaca paper orders only for admitted strategies, only when you click Send. It never trades real money. The old coaching interface, manual tickets and standalone submission command have been retired. See the [research plan](docs/roadmap.md) for the next stages.
 
 Historical results are exploratory. The current watchlist was selected with hindsight, opening prices approximate fills, and changing the rules after seeing results introduces selection bias.

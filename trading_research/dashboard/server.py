@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 import pandas as pd
 
 from trading_research import config, data, daily_update, massive_check
-from trading_research.backtest import forward, intraday, study
+from trading_research.ai import picks
+from trading_research.backtest import forward, intraday, portfolio, study
 from trading_research.dashboard.analytics import analyze
 
 STATIC = config.ROOT / "frontend" / "dist"
@@ -93,6 +94,20 @@ def dispatch(action, payload):
         return key
 
     cfg = config.load()
+    if action in ("paper", "paper-send"):
+        from trading_research.dashboard.market import client
+        from trading_research.paper import runner
+        result = (runner.preview if action == "paper" else runner.send)(client(), cfg)
+        return json.loads(json.dumps(result, default=str))
+    if action == "ai-pick":
+        return picks.pick(cfg)
+    if action == "ai-trial":
+        saved = picks.picks()
+        symbols = picks.settings(cfg)[0]
+        graded = picks.grade(cfg, data.source(data.DATA, "history", symbols), saved) if saved else None
+        if graded:
+            graded["equity"] = records(graded["equity"])
+        return dict(picks=saved[::-1], grade=graded)
     groups = cfg["groups"]
     profiles = {k: v for k, v in cfg["drawdown"].items() if k != "combined"}
     if action == "init":
@@ -107,7 +122,8 @@ def dispatch(action, payload):
                     bps=cfg["study"]["bps"], cap=cfg["limits"]["max_position_pct"],
                     loss=cfg["limits"]["daily_loss_limit_pct"], orders=cfg["limits"]["max_orders_per_run"],
                     runs=runs, trials=forward.trials(), events=forward.history(),
-                    strategies=cfg["strategies"], trial_defaults=cfg["trials"])
+                    strategies=cfg["strategies"], trial_defaults=cfg["trials"],
+                    paper=cfg.get("paper", {}), ai=cfg.get("ai", {}))
     group, risk = payload["group"], payload["risk"]
     if risk not in profiles:
         raise ValueError("Select a daily risk profile.")
@@ -115,6 +131,10 @@ def dispatch(action, payload):
     settings = payload["settings"]
     plan = replace(study.study_plan(cfg, risk), starting_cash=settings["cash"], bps=settings["bps"],
                    cap=settings["cap"], loss_limit=settings["loss"], max_orders=settings["orders"])
+    if action == "portfolio":
+        names = cfg.get("paper", {}).get("strategies") or list(cfg["strategies"])
+        summary, curve = portfolio.equal(prices(payload, symbols), plan, names)
+        return dict(names=names, summary=records(summary), equity=records(curve.reset_index()))
     if action == "register":
         return forward.register(plan, symbols, group, risk, payload["sessions"], cfg["trials"]["benchmarks"])
     if action == "compare":
