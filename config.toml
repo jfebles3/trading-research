@@ -25,6 +25,11 @@ gap_reserve = 0.01
 default_risk = "moderate"
 sector_etfs = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY"]
 
+# Live market view. The chart list itself is edited in the app (saved to logs/chart-symbols.json).
+[market]
+# Alpaca's free IEX stream allows 30 symbols per connection. Raise it on a paid data plan.
+stream_limit = 30
+
 # Drawdown from peak equity, including initial capital.
 [drawdown]
 conservative = { warn = 0.05, pause = 0.10 }

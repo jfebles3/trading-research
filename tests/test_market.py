@@ -59,3 +59,29 @@ class MarketTests(unittest.TestCase):
     def test_unknown_symbol(self):
         with self.assertRaises(ValueError):
             market.market("stream", {"symbol": "UNKNOWN"})
+
+    def test_chart_symbols(self):
+        with TemporaryDirectory() as folder, patch.object(market, "CHARTS", Path(folder) / "charts.json"),                 patch.object(market, "client") as client, patch.object(market.feed, "resubscribe") as resubscribe:
+            seed = market.symbols()
+            self.assertIn("SPY", seed)
+            client()._call.return_value = dict(status="active", **{"class": "us_equity"})
+            self.assertEqual(market.market("add-symbol", {"symbol": " amd "})["symbols"], seed + ["AMD"])
+            resubscribe.assert_called_once()
+            with self.assertRaisesRegex(ValueError, "already"):
+                market.market("add-symbol", {"symbol": "AMD"})
+            self.assertNotIn("SPY", market.market("remove-symbol", {"symbol": "SPY"})["symbols"])
+            with self.assertRaisesRegex(ValueError, "not listed"):
+                market.market("stream", {"symbol": "SPY"})
+            client()._call.side_effect = market.NotFound
+            with self.assertRaisesRegex(ValueError, "no ticker"):
+                market.market("add-symbol", {"symbol": "ZZZZ"})
+            client()._call.side_effect = None
+            client()._call.return_value = dict(status="active", **{"class": "crypto"})
+            with self.assertRaisesRegex(ValueError, "US stock"):
+                market.market("add-symbol", {"symbol": "BTCUSD"})
+            with patch.object(market, "limit", return_value=len(market.symbols())),                     self.assertRaisesRegex(ValueError, "allows"):
+                market.market("add-symbol", {"symbol": "TSLA"})
+            for name in market.symbols()[1:]:
+                market.market("remove-symbol", {"symbol": name})
+            with self.assertRaisesRegex(ValueError, "at least one"):
+                market.market("remove-symbol", {"symbol": market.symbols()[0]})

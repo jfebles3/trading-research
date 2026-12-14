@@ -16,10 +16,12 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { api, Data, Pick, Tabs, useData } from "./report";
 import { money } from "./chart";
 
+type Lists = { symbols: string[]; limit: number };
 type Bar = {
   time: number;
   open: number;
@@ -395,17 +397,36 @@ export function MarketChart({ init }: { init: Data }) {
   const closes = useData<Record<string, number>>("closing-prices", {
     end: init.cache.refreshed,
   });
-  const symbols = [
-    ...new Set<string>(
-      Object.values(init.groups as Record<string, string[]>).flat(),
-    ),
-  ];
-  const [symbol, select] = useState(
-      symbols.includes("SPY") ? "SPY" : symbols[0],
-    ),
+  const [lists, setLists] = useState<Lists>(),
+    [draft, write] = useState(""),
+    [note, warn] = useState(""),
+    symbols = lists?.symbols ?? [];
+  const [symbol, select] = useState(""),
     [frame, change] = useState("1D"),
     [feed, onFeed] = useState<Snapshot>(),
     [wide, expand] = useState(false);
+  useEffect(() => {
+    api<Lists>("chart-symbols").then(
+      (l) => {
+        setLists(l);
+        select(l.symbols[0]);
+      },
+      (e) => warn(e.message),
+    );
+  }, []);
+  const edit = async (action: string, s: string) => {
+    warn("");
+    try {
+      const next = await api<Lists>(action, { symbol: s });
+      setLists(next);
+      if (action === "add-symbol") {
+        write("");
+        select(next.symbols[next.symbols.length - 1]);
+      } else if (s === symbol) select(next.symbols[0]);
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  };
   useEffect(() => {
     const exit = (e: KeyboardEvent) => {
       if (e.key === "Escape") expand(false);
@@ -447,44 +468,78 @@ export function MarketChart({ init }: { init: Data }) {
               {wide ? <Minimize2 /> : <Maximize2 />}
             </button>
           </div>
-          <Candles
-            key={symbol + frame + init.cache.end}
-            symbol={symbol}
-            frame={frame}
-            cache={init.cache.end || ""}
-            onFeed={onFeed}
-          />
+          {symbol ? (
+            <Candles
+              key={symbol + frame + init.cache.end}
+              symbol={symbol}
+              frame={frame}
+              cache={init.cache.end || ""}
+              onFeed={onFeed}
+            />
+          ) : (
+            <p>{note || "Loading chart list"}</p>
+          )}
         </section>
         <section>
           <div className="bar">
             <h3>Watchlist</h3>
-            <small>Last price</small>
+            <small>
+              {symbols.length}/{lists?.limit ?? "–"}
+            </small>
           </div>
+          <form
+            className="add-symbol"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (draft.trim()) edit("add-symbol", draft);
+            }}
+          >
+            <input
+              aria-label="Add a ticker to the chart list"
+              placeholder="Add ticker, e.g. AMD"
+              value={draft}
+              maxLength={15}
+              onChange={(e) => write(e.target.value)}
+            />
+            <button disabled={!lists || symbols.length >= lists.limit}>
+              Add
+            </button>
+          </form>
+          {note && <small className="Warning add-note">{note}</small>}
           {symbols.map((s) => {
             const q = feed?.quotes[s],
               close = closes?.[s];
             return (
-              <button
-                className={"ticker " + (symbol === s ? "chosen" : "")}
-                key={s}
-                onClick={() => select(s)}
-              >
-                <strong>{s}</strong>
-                <i />
-                {q ? (
-                  <>
-                    <small title={stamp(q.time, false)}>{ny(q.time)}</small>
-                    {money(q.price)}
-                  </>
-                ) : close != null ? (
-                  <>
-                    <small>Close</small>
-                    {money(close)}
-                  </>
-                ) : (
-                  "—"
-                )}
-              </button>
+              <div className="ticker-row" key={s}>
+                <button
+                  className={"ticker " + (symbol === s ? "chosen" : "")}
+                  onClick={() => select(s)}
+                >
+                  <strong>{s}</strong>
+                  <i />
+                  {q ? (
+                    <>
+                      <small title={stamp(q.time, false)}>{ny(q.time)}</small>
+                      {money(q.price)}
+                    </>
+                  ) : close != null ? (
+                    <>
+                      <small>Close</small>
+                      {money(close)}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </button>
+                <button
+                  className="remove"
+                  title={"Remove " + s}
+                  aria-label={"Remove " + s}
+                  onClick={() => edit("remove-symbol", s)}
+                >
+                  <X />
+                </button>
+              </div>
             );
           })}
         </section>
@@ -493,7 +548,9 @@ export function MarketChart({ init }: { init: Data }) {
         Live trades come from IEX only. Candles use regular hours and may change
         before confirmation. Close is the last cached SIP close. Time-stamped
         watchlist prices are IEX trades. Daily research uses completed SIP
-        sessions only.
+        sessions only. Edit this list freely: it never changes research groups
+        or order limits. Tickers outside the research cache show IEX candles
+        only.
       </p>
     </>
   );
