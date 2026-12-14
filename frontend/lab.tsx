@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plot, num, pct } from "./chart";
-import { useData, Report, Data, Tabs, Pick } from "./report";
+import { useData, Report, Data, Tabs, Pick, pickRule } from "./report";
 
 const guides: Record<string, string> = {
   Volatility:
@@ -23,13 +23,14 @@ const heat = (v: number, max: number) =>
       };
 export function Lab({
   r,
-  rule,
+  rule: chosen,
   select,
 }: {
   r: Report;
   rule: string;
   select: (s: string) => void;
 }) {
+  const rule = pickRule(r, chosen);
   const [period, set] = useState("63"),
     [metric, choose] = useState("Volatility");
   const a = useData<Data>("analytics", {

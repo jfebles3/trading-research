@@ -21,7 +21,7 @@ The original Streamlit dashboard remains available with `python -m streamlit run
 ## Run a comparison
 
 1. Use **Backtesting ? Refresh Alpaca data** to download the latest completed sessions, or bring a CSV from another permitted source.
-2. In **Backtesting**, choose the original watchlist or the separate sector ETF group and a risk profile.
+2. In **Backtesting**, choose a group from `[groups]` in [config.toml](config.toml) (Watchlist and Sector ETFs by default) and a risk profile.
 3. Upload a daily CSV you have permission to use, or select the local Alpaca SIP cache. Each group needs all the symbols listed, including SPY. Extra symbols are ignored.
 4. Select **Compare strategies**. Each rule starts with its own balance. The chart includes SPY, an equal starting basket and cash. Check the order log for skipped trades.
 5. **Overview** shows the latest replay. Change the strategy, chart range or comparison lines. **Strategies** ranks rules by Sharpe, net return or smallest drop. **History** lets you reopen runs and compare two summaries side by side.
@@ -66,8 +66,8 @@ Daily P&L is the change in closing account value, including open positions. The 
 
 1. Open **Forward testing** and review the universe, risk profile, trial length and trade minimums. Select **Freeze and register** before collecting results. Registration saves the rules' code fingerprint, settings, evaluation criteria and NYSE session dates. The first session is strictly after registration in New York. Each rule begins in cash. Earlier prices warm up indicators only.
 2. After the first session, supply a daily CSV or update your local snapshots. Include the full date range shown in the app, including warm-up and all previously evaluated rows. Use completed dates through yesterday in New York. Click **Update trial** after adding sessions. Updates are manual. Gaps, changes to previously evaluated prices and changed engine code are rejected. Preserve your original prices and code locally.
-3. Review progress, trade counts and results. The defaults are **252 sessions**, **3** separate trades for each crossover rule and **10** for Breakout. These are configurable research assumptions. Count closed positions in exit order, skipping any whose entry overlaps a counted position, including its exit day. This reduces double-counting but does not establish statistical independence.
-4. Results stay **Inconclusive** until the window ends and the rule meets its trade minimum. A short sample at the end stays inconclusive. To pass, net return must strictly exceed cash, SPY, the equal basket and a rules-only control without triggering a drawdown pause. Crossover is the control for Relative strength and Breakout. Breakout is the control for Crossover. Other adequately sampled results are **Failed**. The window never extends to improve a score.
+3. Review progress, trade counts and results. The defaults are **252 sessions**, **3** separate trades for each crossover rule and **10** for Breakout. Set `min_trades` per strategy and `sessions` under `[trials]` in [config.toml](config.toml). These are research assumptions. Count closed positions in exit order, skipping any whose entry overlaps a counted position, including its exit day. This reduces double-counting but does not establish statistical independence.
+4. Results stay **Inconclusive** until the window ends and the rule meets its trade minimum. A short sample at the end stays inconclusive. To pass, net return must strictly exceed every benchmark in `[trials] benchmarks` (cash, SPY and the equal basket by default) and the strategy's `control` without triggering a drawdown pause. By default Crossover is the control for Relative strength and Breakout, and Breakout is the control for Crossover. A strategy without a control needs at least one benchmark. Other adequately sampled results are **Failed**. The window never extends to improve a score.
 
 The local experiment log in `logs/trials.sqlite3` retains registrations, successful evaluations, failed attempts and simulated order logs. Keep the database private. Registration relies on the local clock and prices you provide. This is an offline replay of newly collected sessions. A pass does not enable trading. Intraday research remains exploratory.
 
@@ -85,6 +85,8 @@ Use split-adjusted prices, one row per symbol per session and a common calendar.
 ## Configuration
 
 Use **Settings** for session-only overrides or edit [config.toml](config.toml) for persistent defaults. Changes apply to new simulations and registrations. Default daily settings include $5,000 per strategy, 5 basis points per fill, whole shares, a 10% entry cap per symbol and three fills per session. The rules are long-only. SPY serves as a benchmark.
+
+Each `[strategies.<Name>]` block in config.toml adds a strategy to every comparison. `type` names a file in [trading_research/strategies/](trading_research/strategies/) (`crossover`, `relative_strength` or `breakout`), and the other whole numbers are its periods in sessions. Copy a block to test the same type with other periods. To add a new type, create a file there with `warmup(**periods)`, which returns the sessions of history needed, and `signals(close, spy, **periods)`, which returns entry and exit masks shaped like `close`. A forward trial fingerprints only the strategy files it uses, so editing an unused type never invalidates it.
 
 The daily loss check blocks new entries when the opening value falls 2% from the previous close. Drawdown profiles compare opening and closing values with peak closing equity including the starting balance. A pause blocks new entries for the remainder of that replay. Exit signals still run. These checks cannot guarantee a maximum loss.
 

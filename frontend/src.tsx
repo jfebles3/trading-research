@@ -542,9 +542,12 @@ function Setup({
             )}
             {forward ? (
               <div className="fields">
-                {field("sessions", "Trial sessions", 252, 1260)}
-                {field("trend", "Trades per crossover rule", 3)}
-                {field("breakout", "Breakout trades", 10)}
+                {field(
+                  "sessions",
+                  "Trial sessions",
+                  init.trial_defaults.sessions,
+                  1260,
+                )}
               </div>
             ) : (
               !prefs && (
@@ -612,7 +615,20 @@ function Setup({
             {morning
               ? "Include SPY and at least one other symbol, 09:30 through 11:00 inclusive. Enter local times without an offset."
               : forward
-                ? "The trial starts next exchange session. Each rule must beat cash, SPY, the equal basket and its control without pausing. Breakout controls Crossover. Crossover controls the others. Only non-overlapping closed trades count. Thin samples remain inconclusive."
+                ? "The trial starts next exchange session. Each strategy must beat " +
+                  init.trial_defaults.benchmarks.join(", ") +
+                  " and its control without pausing. " +
+                  Object.entries(init.strategies)
+                    .map(
+                      ([k, s]: [string, any]) =>
+                        k +
+                        ": " +
+                        s.min_trades +
+                        " trades" +
+                        (s.control ? ", control " + s.control : ""),
+                    )
+                    .join(". ") +
+                  ". Only non-overlapping closed trades count. Edit controls and minimum trades in config.toml."
                 : "A warning flags a loss from peak equity. A pause stops new entries but permits exits. Each strategy has its own starting cash."}
           </p>
         </section>

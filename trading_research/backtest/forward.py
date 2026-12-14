@@ -17,15 +17,14 @@ from trading_research.config import ROOT
 
 DB = ROOT / "logs" / "trials.sqlite3"
 NY = ZoneInfo("America/New_York")
-CONTROL = {"Crossover": "Breakout", "Breakout": "Crossover", "Relative strength": "Crossover"}
 
 
 def now():
     return datetime.now(timezone.utc)
 
 
-def fingerprint():
-    return hashlib.sha256(Path(__file__).read_bytes() + study.engine_hash().encode()).hexdigest()
+def fingerprint(strategies):
+    return hashlib.sha256(Path(__file__).read_bytes() + study.engine_hash(strategies).encode()).hexdigest()
 
 
 def connect():
@@ -41,19 +40,30 @@ def record(db, trial, kind, payload):
                (trial, now().isoformat(), kind, json.dumps(payload, allow_nan=False)))
 
 
-def register(plan, symbols, universe, risk, sessions=252, trend=3, breakout=10):
+def register(plan, symbols, universe, risk, sessions=252, benchmarks=study.BENCHMARKS):
+    """Freeze the plan, its strategies' controls and minimum trades, and the benchmarks every strategy must beat."""
     trial = uuid4().hex
     with closing(connect()) as db, db:
         try:
-            if any(type(n) is not int or n < 1 for n in (sessions, trend, breakout)) or sessions > 1260:
-                raise ValueError("Use positive whole numbers and at most 1,260 sessions.")
+            if type(sessions) is not int or not 1 <= sessions <= 1260:
+                raise ValueError("Use a whole number of sessions from 1 to 1,260.")
+            if len(set(benchmarks)) != len(benchmarks) or not set(benchmarks) <= set(study.BENCHMARKS):
+                raise ValueError("Benchmarks must be unique and from: " + ", ".join(study.BENCHMARKS))
+            for name, spec in plan.strategies.items():
+                control = spec.get("control")
+                if type(spec.get("min_trades")) is not int or spec["min_trades"] < 1:
+                    raise ValueError(f"Set min_trades for {name} in config.toml to a whole number of at least 1.")
+                if control is not None and (control == name or control not in plan.strategies):
+                    raise ValueError(f"The control for {name} must be another listed strategy.")
+                if control is None and not benchmarks:
+                    raise ValueError(f"{name} needs a control or at least one benchmark.")
             if len(set(symbols)) != len(symbols) or "SPY" not in symbols or len(symbols) < 2:
                 raise ValueError("Include unique holdings and SPY.")
             if plan.pause is None:
                 raise ValueError("Select a drawdown profile.")
             stamp = now()
             day = pd.Timestamp(stamp.astimezone(NY).date())
-            warm = max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay
+            warm = plan.warmup
             calendar = xc.get_calendar("XNYS", start=day - pd.Timedelta(days=warm*2+30),
                                        end=day + pd.Timedelta(days=sessions*2+30))
             split = calendar.sessions.searchsorted(day, side="right")
@@ -61,10 +71,11 @@ def register(plan, symbols, universe, risk, sessions=252, trend=3, breakout=10):
             if len(dates) != warm + sessions:
                 raise ValueError("Incomplete exchange calendar.")
             spec = dict(registered=stamp.isoformat(), universe=universe, risk=risk, symbols=symbols,
-                        plan=asdict(plan), engine=fingerprint(), dates=dates, sessions=sessions,
-                        minimum={r: breakout if r == "Breakout" else trend for r in study.RULES},
-                        control=CONTROL, criteria="Beat cash, SPY, equal basket and control on net return "
-                        "without a drawdown pause. Count non-overlapping closed positions.")
+                        plan=asdict(plan), engine=fingerprint(plan.strategies), dates=dates, sessions=sessions,
+                        minimum={k: s["min_trades"] for k, s in plan.strategies.items()},
+                        control={k: s.get("control") for k, s in plan.strategies.items()},
+                        benchmarks=list(benchmarks), criteria="Beat every benchmark and the control on net "
+                        "return without a drawdown pause. Count non-overlapping closed positions.")
             record(db, trial, "Registered", spec)
         except Exception as exc:
             record(db, trial, "Registration failed", {"error": str(exc)})
@@ -120,7 +131,7 @@ def grade(spec, summary, orders, sessions):
     for rule, minimum in spec["minimum"].items():
         count = independent(orders[orders.rule == rule])
         control = spec["control"][rule]
-        target = rows.loc[["Cash", "SPY", "Equal basket", control], "return_pct"].max()
+        target = rows.loc[[*spec["benchmarks"], *([control] if control else [])], "return_pct"].max()
         margin = float(rows.at[rule, "return_pct"] - target)
         if sessions < spec["sessions"] or count < minimum:
             status = "Inconclusive"
@@ -150,7 +161,7 @@ def evaluate(trial, source):
         try:
             spec = trials()[trial]
             previous = latest(trial)
-            if spec["engine"] != fingerprint():
+            if spec["engine"] != fingerprint(spec["plan"]["strategies"]):
                 raise ValueError("Engine changed. Restore the frozen version or register a new trial.")
             dates = pd.DatetimeIndex(spec["dates"])
             start = dates[-spec["sessions"]]

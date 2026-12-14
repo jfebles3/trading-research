@@ -9,11 +9,17 @@ from trading_research.data import DATA, source, manifest, archive_path
 import pandas as pd
 
 from trading_research.backtest import intraday
-from trading_research.backtest.research import Plan, RULES, metrics, replay, validate
+from trading_research.backtest.research import Plan, metrics, replay, validate
 
 UNIVERSE = ("AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "QQQ", "SPY")
 SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY")
 
+
+
+def periods(plan, **changes):
+    """Shift every strategy's matching periods, for the robustness rows."""
+    return replace(plan, strategies={name: {k: changes.get(k, v) for k, v in spec.items()}
+                                     for name, spec in plan.strategies.items()})
 
 
 def build(folder, output):
@@ -33,7 +39,7 @@ def build(folder, output):
            "dates": {}, "hash": {}, "curves": {}, "correlations": {}}
     out["sector_universe"] = SECTORS
     out["sectors"] = []
-    for rule in RULES:
+    for rule in plan.strategies:
         stats, series, trades = replay(sectors, rule, "2022-01-01", plan)
         out["sectors"].append({"rule": rule, **stats})
         trades.to_csv(folder / f"Sectors-{rule}.csv", index=False)
@@ -46,7 +52,7 @@ def build(folder, output):
     for label, start, end in [("Early", "2017-01-01", "2021-12-31"), ("Later", "2022-01-01", None)]:
         curves = {}
         returns = {}
-        for rule in RULES:
+        for rule in plan.strategies:
             stats, daily, trades = replay(data, rule, start, plan, end)
             trades.to_csv(folder / f"{label}-{rule}.csv", index=False)
             # Diagnostic only. This weight is known only after replay.
@@ -61,8 +67,8 @@ def build(folder, output):
                 out["stress"].append({"rule": rule, "test": "Without NVDA", **ex})
                 for test, variation in [("5% cap", replace(plan, cap=.05)), ("Cost 20 bp", replace(plan, bps=20)),
                                         ("One more day", replace(plan, delay=2)),
-                                        ("Shorter", replace(plan, fast=45, slow=180, breakout=50, exit_days=18)),
-                                        ("Longer", replace(plan, fast=55, slow=220, breakout=60, exit_days=22))]:
+                                        ("Shorter", periods(plan, fast=45, slow=180, entry=50, exit=18)),
+                                        ("Longer", periods(plan, fast=55, slow=220, entry=60, exit=22))]:
                     scenario = replay(data, rule, start, variation, end)[0]
                     out["stress"].append({"rule": rule, "test": test, **scenario})
         out["correlations"][label] = pd.DataFrame(returns).corr().round(4).to_dict()

@@ -12,7 +12,6 @@ from streamlit.testing.v1 import AppTest
 from trading_research import config
 from trading_research.backtest import study
 from trading_research.dashboard import terminal
-from trading_research.strategies import daily
 
 
 class StudyTests(unittest.TestCase):
@@ -43,14 +42,21 @@ class StudyTests(unittest.TestCase):
             for date in self.dates for s in self.symbols])
 
     def test_settings_applied(self):
-        self.cfg["study"].update(starting_cash=7200, relative_period=12, bps=2.5)
+        self.cfg["study"].update(starting_cash=7200, bps=2.5)
+        self.cfg["strategies"]["Relative strength"]["period"] = 12
         self.cfg["drawdown"]["moderate"].update(pause=.17)
         p = study.study_plan(self.cfg, "moderate")
-        self.assertEqual((p.starting_cash, p.relative_period, p.bps, p.pause), (7200, 12, 2.5, .17))
+        self.assertEqual((p.starting_cash, p.strategies["Relative strength"]["period"], p.bps, p.pause),
+                         (7200, 12, 2.5, .17))
 
     def test_invalid_limits(self):
         for args in [dict(warn=.2, pause=.1), dict(pause=None), dict(gap_reserve=-1),
-                     dict(relative_period=0), dict(starting_cash=float("inf"))]:
+                     dict(starting_cash=float("inf")), dict(strategies={}),
+                     dict(strategies={"A": dict(type="crossover", fast=0, slow=5)}),
+                     dict(strategies={"A": dict(type="crossover", fast=9, slow=5)}),
+                     dict(strategies={"A": dict(type="crossover", fast=2, slow=5, extra=1)}),
+                     dict(strategies={"A": dict(type="indicators")}), dict(strategies={"A": dict(type="../x")}),
+                     dict(strategies={"SPY": dict(type="breakout", entry=5, exit=2)})]:
             with self.assertRaises(ValueError):
                 replace(self.plan, **args)
 
@@ -61,7 +67,7 @@ class StudyTests(unittest.TestCase):
     def test_matched_runs_and_snapshot(self):
         result = study.compare(self.raw, self.plan, self.symbols)
         settings, summary, equity, _ = result
-        self.assertEqual(list(equity), [*daily.RULES, "SPY", "Equal basket", "Cash"])
+        self.assertEqual(list(equity), [*self.plan.strategies, "SPY", "Equal basket", "Cash"])
         self.assertEqual(len(summary), len(equity.columns))
         self.assertTrue((equity.Cash == self.plan.starting_cash).all())
         with TemporaryDirectory() as tmp:
@@ -78,7 +84,7 @@ class StudyTests(unittest.TestCase):
         raw = self.raw
         raw.loc[(raw.symbol == "AAPL") & (raw.date == self.dates[201]), "close"] = 90.
 
-        def masks(close, plan, rule):
+        def masks(close, spec):
             entries = close.drop(columns="SPY").astype(bool) & False
             exits = entries.copy()
             entries.loc[self.dates[200], "AAPL"] = True
@@ -91,6 +97,16 @@ class StudyTests(unittest.TestCase):
         self.assertTrue(summary.iloc[0].paused)
         self.assertEqual(orders.status.tolist()[:3], ["filled", "filled", "drawdown pause"])
         self.assertEqual(orders.side.tolist()[:3], ["buy", "sell", "buy"])
+
+    def test_custom_strategies_and_fingerprint(self):
+        fast = dict(type="crossover", fast=5, slow=20)
+        plan = replace(self.plan, strategies={"Fast cross": fast, "Quick breakout": dict(type="breakout", entry=5, exit=3)})
+        settings, summary, equity, _ = study.compare(self.raw, plan, self.symbols)
+        self.assertEqual(settings["rules"], ["Fast cross", "Quick breakout"])
+        self.assertEqual(list(summary.rule[:2]), ["Fast cross", "Quick breakout"])
+        # Only the strategy files in use count, so a new strategy type never alters existing trials.
+        self.assertEqual(study.engine_hash({"A": fast}), study.engine_hash({"B": dict(fast, slow=30)}))
+        self.assertNotEqual(study.engine_hash({"A": fast}), study.engine_hash(plan.strategies))
 
     def test_dashboard_without_private_data(self):
         with TemporaryDirectory() as tmp, patch("trading_research.data.DATA", Path(tmp)):

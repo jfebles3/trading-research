@@ -28,8 +28,9 @@ def trial_overview():
 def example():
     report = json.loads(data.archive_path().read_text(encoding="utf8"))
     st.subheader("Alpaca SIP · archived example")
-    rule = st.selectbox("Strategy", list(study.RULES))
-    row = next(r for r in report["daily"] if r["period"] == "Later" and r["rule"] == rule)
+    later = [r for r in report["daily"] if r["period"] == "Later"]
+    rule = st.selectbox("Strategy", [r["rule"] for r in later if r["rule"] not in ("SPY hold", "Equal initial basket")])
+    row = next(r for r in later if r["rule"] == rule)
     research_ui.headline(row, report["plan"]["starting_cash"])
     curve = pd.DataFrame.from_dict(report["curves"]["Later"], orient="index")
     curve.index = pd.to_datetime(curve.index)
@@ -63,7 +64,7 @@ def settings(cfg):
 
 
 def setup(cfg):
-    groups = {"Watchlist": cfg["limits"]["watchlist"], "Sector ETFs": cfg["study"]["sector_etfs"]}
+    groups = cfg["groups"]
     a, b = st.columns(2)
     group = a.selectbox("Universe", list(groups))
     profiles = [p for p in cfg["drawdown"] if p != "combined"]
@@ -95,11 +96,10 @@ def report(folder, strategies=False):
     terminal.run_strip(meta, folder, len(equity))
     if strategies:
         terminal.ranking(summary)
-        p = meta["plan"]
-        with st.expander("How the rules work", expanded=True):
-            st.write(f"**Crossover** follows crossings of the {p['fast']}- and {p['slow']}-session averages.")
-            st.write(f"**Relative strength** also requires beating SPY over {p['relative_period']} sessions before entry.")
-            st.write(f"**Breakout** enters above the prior {p['breakout']} closes and exits below the prior {p['exit_days']}.")
+        with st.expander("Strategy settings", expanded=True):
+            for name, spec in meta["plan"].get("strategies", {}).items():
+                st.write(f"**{name}** · {spec['type']} · " + ", ".join(
+                    f"{k} {v}" for k, v in spec.items() if k not in ("type", "control", "min_trades")))
     else:
         terminal.chart(summary, equity, meta["plan"]["starting_cash"])
         terminal.ranking(summary)
@@ -113,17 +113,17 @@ def trial_page(cfg):
     trials = forward.trials()
     with st.expander("Register a daily trial", expanded=not trials):
         plan, symbols, group, risk = setup(cfg)
-        a, b, c = st.columns(3)
-        n = a.number_input("Trial sessions", 1, 1260, 252)
-        trend = b.number_input("Minimum trades per crossover rule", 1, value=3)
-        breakout = c.number_input("Minimum breakout trades", 1, value=10)
-        st.write("To pass, a rule must beat cash, SPY, the equal basket and its control after costs, "
-                 "without a drawdown pause. Crossover is the control for the other two rules. "
-                 "Breakout is the control for Crossover.")
+        a, _, _ = st.columns(3)
+        n = a.number_input("Trial sessions", 1, 1260, cfg["trials"]["sessions"])
+        benchmarks = cfg["trials"]["benchmarks"]
+        st.write("To pass, a strategy must beat " + ", ".join(benchmarks) + " and its control after costs, "
+                 "without a drawdown pause. Change controls and minimum trades in config.toml.")
+        st.table(pd.DataFrame({k: {"Control": s.get("control") or "None", "Minimum trades": s.get("min_trades")}
+                               for k, s in plan.strategies.items()}).T)
         st.caption("Only non-overlapping closed trades count. Short samples remain inconclusive. "
                    "The window closes after the chosen number of sessions, even with too few trades.")
         if st.button("Freeze and register", type="primary"):
-            st.session_state.trial = forward.register(plan, symbols, group, risk, n, trend, breakout)
+            st.session_state.trial = forward.register(plan, symbols, group, risk, n, benchmarks)
             st.rerun()
     if trials:
         def label(k):
