@@ -135,7 +135,12 @@ def grade(spec, summary, orders, sessions):
 
 
 def digest(data):
-    return hashlib.sha256(data.to_csv(index=False, lineterminator="\n").encode()).hexdigest()
+    """Hash traded (unadjusted) units so a later split re-adjusting old rows keeps the same digest."""
+    raw = data[["date", "symbol"]].copy()
+    for col in ("open", "high", "low", "close", "dividend"):
+        raw[col] = (data[col] * data.lot).round(4)
+    raw["volume"] = (data.volume / data.lot).round(2)
+    return hashlib.sha256(raw.to_csv(index=False, lineterminator="\n").encode()).hexdigest()
 
 
 def evaluate(trial, source):
