@@ -1,44 +1,56 @@
 """Offline long-only daily replay. This module has no broker or model access."""
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field
 import math
 import re
 
 import numpy as np
 import pandas as pd
 
-from trading_research.strategies.daily import RULES, signals
+from trading_research.strategies import daily
+from trading_research.strategies.daily import signals
+
+# Archived-study defaults. config.toml [strategies] sets the active list.
+STRATEGIES = {"Crossover": dict(type="crossover", fast=50, slow=200),
+              "Relative strength": dict(type="relative_strength", fast=50, slow=200, period=20),
+              "Breakout": dict(type="breakout", entry=55, exit=20)}
+BENCHMARKS = ("SPY", "Equal basket", "Cash")
 
 
 @dataclass(frozen=True)
 class Plan:
-    fast: int = 50
-    slow: int = 200
-    breakout: int = 55
-    exit_days: int = 20
     bps: float = 5
     delay: int = 1
     starting_cash: float = 5_000
     cap: float = 0.10
     max_orders: int = 3
     loss_limit: float = 0.02
-    relative_period: int = 20
     gap_reserve: float = 0.01
     warn: float | None = None
     pause: float | None = None
+    strategies: dict = field(default_factory=lambda: deepcopy(STRATEGIES))
 
     def __post_init__(self):
-        if not all(type(n) is int and n >= 1 for n in
-                   (self.delay, self.fast, self.slow, self.breakout, self.exit_days, self.relative_period, self.max_orders)):
-            raise ValueError("periods, delay and order count must be positive integers")
+        if not all(type(n) is int and n >= 1 for n in (self.delay, self.max_orders)):
+            raise ValueError("delay and order count must be positive integers")
+        if (not isinstance(self.strategies, dict) or not self.strategies
+                or any(not isinstance(k, str) or k in BENCHMARKS for k in self.strategies)):
+            raise ValueError("Name at least one strategy. SPY, Equal basket and Cash are reserved.")
+        self.warmup  # validates every strategy's type and periods
         values = (self.bps, self.cap, self.loss_limit, self.starting_cash, self.gap_reserve)
         if any(type(v) not in (float, int) or not math.isfinite(v) for v in values):
             raise ValueError("research amounts must be finite numbers")
         if self.warn is not None or self.pause is not None:
             if not all(type(v) in (float, int) for v in (self.warn, self.pause)) or not 0 < self.warn < self.pause <= 1:
                 raise ValueError("drawdown requires 0 < warn < pause <= 1")
-        if not (self.fast < self.slow and 0 <= self.bps <= 500 and 0 < self.cap <= 1
+        if not (0 <= self.bps <= 500 and 0 < self.cap <= 1
                 and 0 < self.loss_limit <= 1 and self.starting_cash > 0 and 0 <= self.gap_reserve < 1):
             raise ValueError("invalid research settings")
+
+    @property
+    def warmup(self):
+        """Sessions of history every strategy needs before its first signal, plus the fill delay."""
+        return max(daily.warmup(spec) for spec in self.strategies.values()) + self.delay
 
 
 def validate(data):
@@ -111,7 +123,7 @@ def replay(data, rule, start, plan=Plan(), end=None, *, fresh_signals=False):
     close = panel("close")
     opening = panel("open")
     div = panel("dividend")
-    buy, sell = signals(close, plan, rule)
+    buy, sell = signals(close, plan.strategies[rule])
     symbols = list(buy.columns)
     entries, exits = buy.to_numpy(), sell.to_numpy()
     dates = close.index
@@ -120,7 +132,7 @@ def replay(data, rule, start, plan=Plan(), end=None, *, fresh_signals=False):
         entries = entries.copy()
         entries[:first] = False
     last = int(dates.searchsorted(pd.Timestamp(end), side="right")) if end else len(dates)
-    if first < max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay or last <= first:
+    if first < plan.warmup or last <= first:
         raise ValueError("Supply enough completed sessions before the chosen start and at least one test day.")
     opens = opening[symbols].to_numpy()
     closes = close[symbols].to_numpy()

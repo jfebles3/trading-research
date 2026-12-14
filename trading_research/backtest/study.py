@@ -1,4 +1,5 @@
 ﻿"""Run a matched daily comparison, independent of UI and broker state."""
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
@@ -9,23 +10,26 @@ from uuid import uuid4
 
 import pandas as pd
 
-from trading_research.backtest.research import Plan, RULES, metrics, replay, validate
+from trading_research.backtest.research import BENCHMARKS, Plan, metrics, replay, validate
 from trading_research.config import ROOT
+from trading_research.strategies import daily
 
 
 def study_plan(cfg, risk):
     settings = dict(cfg["study"])
-    settings.pop("sector_etfs")
     settings.pop("default_risk")
     limits = cfg["limits"]
-    return Plan(**settings, **cfg["drawdown"][risk], cap=limits["max_position_pct"],
+    return Plan(**settings, **cfg["drawdown"][risk], strategies=deepcopy(cfg["strategies"]), cap=limits["max_position_pct"],
                 max_orders=limits["max_orders_per_run"], loss_limit=limits["daily_loss_limit_pct"])
 
 
-def engine_hash():
+def engine_hash(strategies):
+    """Shared replay code plus only the strategy files in use, so adding a strategy never changes old trials."""
     engine = hashlib.sha256()
     for name in ("backtest/research.py", "backtest/study.py", "strategies/daily.py"):
         engine.update((ROOT / "trading_research" / name).read_bytes())
+    for kind in sorted({spec["type"] for spec in strategies.values()}):
+        engine.update(kind.encode() + Path(daily.module(dict(type=kind)).__file__).read_bytes())
     return engine.hexdigest()
 
 
@@ -41,25 +45,25 @@ def compare(raw, plan, symbols, *, forward_start=None):
         raise ValueError("Missing symbols: " + ", ".join(sorted(missing)))
     data = validate(raw[raw.symbol.isin(symbols)])
     dates = data.date.drop_duplicates()
-    warmup = max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay
+    warmup = plan.warmup
     if len(dates) <= warmup:
         raise ValueError(f"Provide at least {warmup + 1} shared daily sessions")
     start = dates.iloc[warmup] if forward_start is None else pd.Timestamp(forward_start)
     if start not in dates.values:
         raise ValueError("Missing first session")
     rows, curves, journals = [], {}, []
-    for rule in RULES:
+    for rule in plan.strategies:
         stats, daily, trades = replay(data, rule, start, plan, fresh_signals=forward_start is not None)
         rows.append({"rule": rule, **stats})
         curves[rule] = daily.equity
         journals.append(trades.assign(rule=rule))
     curves.update({"SPY": daily.spy, "Equal basket": daily.basket,
                    "Cash": pd.Series(plan.starting_cash, index=daily.index)})
-    for key in ("SPY", "Equal basket", "Cash"):
+    for key in BENCHMARKS:
         rows.append({"rule": key, **metrics(curves[key], plan.starting_cash)})
     digest = hashlib.sha256(data.to_csv(index=False, lineterminator="\n").encode()).hexdigest()
-    snapshot = {"engine_sha256": engine_hash(),
-                "plan": asdict(plan), "symbols": symbols, "rules": RULES,
+    snapshot = {"engine_sha256": engine_hash(plan.strategies),
+                "plan": asdict(plan), "symbols": symbols, "rules": list(plan.strategies),
                 "start": str(start.date()), "end": str(dates.iloc[-1].date()), "data_sha256": digest}
     return snapshot, pd.DataFrame(rows), pd.DataFrame(curves), pd.concat(journals, ignore_index=True)
 

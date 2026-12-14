@@ -77,7 +77,7 @@ def ranking(summary):
     heading.subheader("Strategy rankings")
     sort = control.segmented_control("Rank by", list(labels), default="Sharpe",
                                      label_visibility="collapsed") or "Sharpe"
-    mask = summary.rule.isin(study.RULES)
+    mask = ~summary.rule.isin(study.BENCHMARKS)
     matrix(summary[mask].sort_values(labels[sort], ascending=False), True)
     matrix(summary[~mask], False)
     st.caption("Each rule starts with its own balance. A pause stops new buys and still allows exits.")
@@ -147,7 +147,7 @@ def balance_spec(names):
 
 def chart(summary, equity, cash):
     a, b, c = st.columns([1.4, 1, 2.4])
-    rule = a.selectbox("Strategy", list(study.RULES))
+    rule = a.selectbox("Strategy", [r for r in summary.rule if r not in study.BENCHMARKS])
     windows = {"All": len(equity), "1 year": 252, "3 months": 63, "1 month": 21}
     period = b.selectbox("Chart range", list(windows))
     refs = c.multiselect("Compare with", [k for k in equity if k != rule], ["SPY", "Equal basket"])

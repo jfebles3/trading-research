@@ -16,14 +16,45 @@ daily_loss_limit_pct = 0.02
 starting_cash = 5000
 bps = 5
 delay = 1
-fast = 50
-slow = 200
-breakout = 55
-exit_days = 20
-relative_period = 20
 gap_reserve = 0.01
 default_risk = "moderate"
-sector_etfs = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY"]
+
+# Named stock groups for backtests and trials. Add as many as you like. Each needs SPY as the benchmark.
+# These never change the [limits] watchlist that paper orders may trade.
+[groups]
+Watchlist = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "SPY", "QQQ"]
+"Sector ETFs" = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY"]
+
+# Strategies compared in every run. The name is yours. `type` picks the code file in
+# trading_research/strategies/, and the other numbers are its periods in sessions. Copy a block to
+# run the same type with different periods. For forward trials, `min_trades` is how many separate
+# closed trades it needs before a verdict, and `control` is another strategy it must also beat.
+[strategies.Crossover]
+type = "crossover"
+fast = 50
+slow = 200
+control = "Breakout"
+min_trades = 3
+
+[strategies."Relative strength"]
+type = "relative_strength"
+fast = 50
+slow = 200
+period = 20
+control = "Crossover"
+min_trades = 3
+
+[strategies.Breakout]
+type = "breakout"
+entry = 55
+exit = 20
+control = "Crossover"
+min_trades = 10
+
+# Forward trial defaults. Every strategy must beat each listed benchmark (Cash, SPY, Equal basket).
+[trials]
+sessions = 252
+benchmarks = ["Cash", "SPY", "Equal basket"]
 
 # Live market view. The chart list itself is edited in the app (saved to logs/chart-symbols.json).
 [market]

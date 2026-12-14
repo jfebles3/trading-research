@@ -93,7 +93,7 @@ def dispatch(action, payload):
         return key
 
     cfg = config.load()
-    groups = {"Watchlist": cfg["limits"]["watchlist"], "Sector ETFs": cfg["study"]["sector_etfs"]}
+    groups = cfg["groups"]
     profiles = {k: v for k, v in cfg["drawdown"].items() if k != "combined"}
     if action == "init":
         runs = []
@@ -106,7 +106,8 @@ def dispatch(action, payload):
                     risk=cfg["study"]["default_risk"], cash=cfg["study"]["starting_cash"],
                     bps=cfg["study"]["bps"], cap=cfg["limits"]["max_position_pct"],
                     loss=cfg["limits"]["daily_loss_limit_pct"], orders=cfg["limits"]["max_orders_per_run"],
-                    runs=runs, trials=forward.trials(), events=forward.history())
+                    runs=runs, trials=forward.trials(), events=forward.history(),
+                    strategies=cfg["strategies"], trial_defaults=cfg["trials"])
     group, risk = payload["group"], payload["risk"]
     if risk not in profiles:
         raise ValueError("Select a daily risk profile.")
@@ -115,7 +116,7 @@ def dispatch(action, payload):
     plan = replace(study.study_plan(cfg, risk), starting_cash=settings["cash"], bps=settings["bps"],
                    cap=settings["cap"], loss_limit=settings["loss"], max_orders=settings["orders"])
     if action == "register":
-        return forward.register(plan, symbols, group, risk, payload["sessions"], payload["trend"], payload["breakout"])
+        return forward.register(plan, symbols, group, risk, payload["sessions"], cfg["trials"]["benchmarks"])
     if action == "compare":
         result = study.compare(prices(payload, symbols), plan, symbols)
         result[0].update(universe=group, risk_profile=risk,

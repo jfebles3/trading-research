@@ -27,11 +27,11 @@ def limit():
 
 
 def symbols():
-    """Saved chart list. Seeded once from the watchlist and sector ETFs."""
+    """Saved chart list. Seeded once from the watchlist and the research groups."""
     if CHARTS.exists():
         return json.loads(CHARTS.read_text(encoding="utf8"))
     cfg = config.load()
-    return list(dict.fromkeys(cfg["limits"]["watchlist"] + cfg["study"]["sector_etfs"]))[:limit()]
+    return list(dict.fromkeys(cfg["limits"]["watchlist"] + sum(cfg["groups"].values(), [])))[:limit()]
 
 
 def lists():

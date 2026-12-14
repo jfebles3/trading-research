@@ -1,4 +1,5 @@
 """Prospective trials with a controlled clock, scratch journal and synthetic prices."""
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,9 +21,11 @@ class ForwardTests(unittest.TestCase):
         self.clock = self.enterContext(patch.object(forward, "now"))
         # 23:30 New York time on Thursday, before the Friday session.
         self.clock.return_value = datetime(2026, 7, 10, 3, 30, tzinfo=timezone.utc)
-        self.plan = study.study_plan(config.load(), "moderate")
+        plan = study.study_plan(config.load(), "moderate")
+        self.plan = replace(plan, strategies={k: {**s, "min_trades": 2 if s["type"] == "breakout" else 1}
+                                              for k, s in plan.strategies.items()})
         self.symbols = ["AAPL", "MSFT", "SPY"]
-        self.trial = forward.register(self.plan, self.symbols, "Sample", "moderate", 5, 1, 2)
+        self.trial = forward.register(self.plan, self.symbols, "Sample", "moderate", 5)
         self.spec = forward.trials()[self.trial]
         self.raw = pd.DataFrame([
             dict(date=d, symbol=s, open=100, high=110, low=80, close=100, volume=500)
@@ -76,7 +79,7 @@ class ForwardTests(unittest.TestCase):
 
     def test_pre_registration_signal_cannot_fill(self):
         self.clock.return_value = datetime(2026, 7, 25, tzinfo=timezone.utc)
-        def signals(close, plan, rule):
+        def signals(close, spec):
             entries = close.drop(columns="SPY").astype(bool) & False
             exits = entries.copy()
             entries.iloc[-6, 0] = True
@@ -95,7 +98,7 @@ class ForwardTests(unittest.TestCase):
             ("04", "B", "sell"), ("05", "A", "buy"), ("06", "A", "sell")
         ], columns=["session", "symbol", "side"]).assign(status="filled", rule="Breakout")
         self.assertEqual(forward.independent(orders), 2)
-        rows = pd.DataFrame({"rule": [*study.RULES, "SPY", "Equal basket", "Cash"],
+        rows = pd.DataFrame({"rule": [*self.plan.strategies, "SPY", "Equal basket", "Cash"],
                              "return_pct": [4, 2, 5, 1, 3, 0], "paused": False})
         def verdict(n):
             return forward.grade(self.spec, rows, orders, n)[-1]["Result"]
@@ -106,6 +109,25 @@ class ForwardTests(unittest.TestCase):
         rows.loc[2, "paused"] = False
         rows.loc[0, "return_pct"] = 5
         self.assertEqual(verdict(5), "Failed")
+
+    def test_configured_grading(self):
+        crossover = self.plan.strategies["Crossover"]
+        for strategies, error in [({"A": {**crossover, "control": "Missing"}}, "control"),
+                                  ({"A": {k: v for k, v in crossover.items() if k != "min_trades"}}, "min_trades")]:
+            with self.assertRaisesRegex(ValueError, error):
+                forward.register(replace(self.plan, strategies=strategies), self.symbols, "Sample", "moderate", 5)
+        with self.assertRaisesRegex(ValueError, "Benchmarks"):
+            forward.register(self.plan, self.symbols, "Sample", "moderate", 5, ["Gold"])
+        solo = replace(self.plan, strategies={"Solo": {**crossover, "control": None}})
+        with self.assertRaisesRegex(ValueError, "benchmark"):
+            forward.register(solo, self.symbols, "Sample", "moderate", 5, [])
+        key = forward.register(solo, self.symbols, "Sample", "moderate", 5, ["Cash"])
+        spec = forward.trials()[key]
+        rows = pd.DataFrame({"rule": ["Solo", "SPY", "Equal basket", "Cash"], "return_pct": [1, 9, 9, 0], "paused": False})
+        orders = pd.DataFrame([("01", "A", "buy"), ("02", "A", "sell")], columns=["session", "symbol", "side"]
+                              ).assign(status="filled", rule="Solo")
+        # Only Cash is required, so trailing SPY does not fail it.
+        self.assertEqual(forward.grade(spec, rows, orders, 5)[0]["Result"], "Passed")
 
     def test_dashboard_trial_and_settings(self):
         app = AppTest.from_file(str(config.ROOT / "dashboard.py"), default_timeout=20).run()

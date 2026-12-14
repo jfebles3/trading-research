@@ -34,6 +34,23 @@ export const colors: Record<string, string> = {
   Volatility: "#539bff",
   Sharpe: "#36c7ac",
 };
+// Strategies named in config.toml get a stable color from their name.
+const palette = [
+  "#5796ff",
+  "#e797ff",
+  "#39d3bc",
+  "#ff8a65",
+  "#d4e157",
+  "#4dd0e1",
+  "#f06292",
+  "#9ccc65",
+];
+export const colorOf = (name: string) =>
+  colors[name] ??
+  palette[
+    [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) %
+      palette.length
+  ];
 const ranges: Record<string, number> = {
   "1M": 21,
   "3M": 63,
@@ -104,7 +121,7 @@ export function Plot({
     });
     const byDate = new Map(rows.map((r) => [r.date.slice(0, 10), r]));
     names.forEach((name, i) => {
-      const color = colors[name] || "#5796ff";
+      const color = colorOf(name);
       const common = {
         priceLineVisible: i === 0,
         lastValueVisible: i === 0,
@@ -160,12 +177,10 @@ export function Plot({
     const count = monthly ? Math.round(ranges[range] / 21) : ranges[range];
     if (count >= rows.length) chart.timeScale().fitContent();
     else
-      chart
-        .timeScale()
-        .setVisibleLogicalRange({
-          from: rows.length - count - 0.5,
-          to: rows.length - 0.5,
-        });
+      chart.timeScale().setVisibleLogicalRange({
+        from: rows.length - count - 0.5,
+        to: rows.length - 0.5,
+      });
     return () => chart.remove();
   }, [rows, primary, refs, range, wide, reset, unit, monthly, hasData]);
   useEffect(() => {
@@ -242,7 +257,7 @@ export function Plot({
             <b />
             {names.map((n) => (
               <span key={n}>
-                <em style={{ background: colors[n] || "#5796ff" }} />
+                <em style={{ background: colorOf(n) }} />
                 {n} <b />
               </span>
             ))}

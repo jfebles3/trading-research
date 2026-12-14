@@ -93,7 +93,7 @@ def refresh():
     config.load_dotenv()
     cfg = config.load()
     watch = cfg["limits"]["watchlist"]
-    symbols = sorted(set(watch + cfg["study"]["sector_etfs"]))
+    symbols = sorted(set(watch).union(*cfg["groups"].values()))
     client = AlpacaPaper()
     today = datetime.now(NY).date()
     calendar = xc.get_calendar("XNYS", start=START, end=str(today))

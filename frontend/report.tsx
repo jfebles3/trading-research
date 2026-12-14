@@ -6,7 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
 } from "lucide-react";
-import { Plot, Row, num, pct, money, tone, colors } from "./chart";
+import { Plot, Row, num, pct, money, tone, colorOf } from "./chart";
 
 export type Data = Record<string, any>;
 export type Report = {
@@ -212,7 +212,7 @@ export function Summary({
                         disabled={!select || benchmark}
                         onClick={() => select?.(x.rule)}
                       >
-                        <em style={{ background: colors[x.rule] }} />
+                        <em style={{ background: colorOf(x.rule) }} />
                         {x.rule}
                       </button>
                     ) : x[k] == null ? (
@@ -241,9 +241,14 @@ export function Summary({
     </section>
   );
 }
+// Strategy names come from config.toml, so fall back to the run's first strategy.
+export function pickRule(r: Report, rule: string) {
+  const names = r.summary.filter((x) => x.completed != null).map((x) => x.rule);
+  return names.includes(rule) ? rule : names[0];
+}
 export function Market({
   r,
-  rule,
+  rule: chosen,
   select,
   strategies = false,
 }: {
@@ -253,6 +258,7 @@ export function Market({
   strategies?: boolean;
 }) {
   const [mode, setMode] = useState("Equity");
+  const rule = pickRule(r, chosen);
   const { meta: m, equity, summary } = r,
     p = m.plan;
   const row = summary.find((x) => x.rule === rule)!,
@@ -267,24 +273,19 @@ export function Market({
       return { date: x.date, Drawdown: 100 * (x[rule] / peak - 1) };
     });
   }, [equity, rule, p]);
-  const explanation: Record<string, string> = {
-    Crossover:
-      "Trade crossings of the " +
-      p.fast +
-      "- and " +
-      p.slow +
-      "-session moving averages.",
-    "Relative strength":
-      "Require a bullish crossover and stronger returns than SPY over " +
-      (p.relative_period || 20) +
-      " sessions.",
-    Breakout:
-      "Buy above the previous " +
-      p.breakout +
-      " closes. Exit below the prior " +
-      p.exit_days +
-      " closes.",
-  };
+  // Settings per strategy, from config.toml. Older saved runs have none.
+  const explanation: Record<string, string> = Object.fromEntries(
+    Object.entries(p.strategies ?? {}).map(([k, s]: [string, any]) => [
+      k,
+      s.type +
+        " · " +
+        Object.entries(s)
+          .filter(([x]) => !["type", "control", "min_trades"].includes(x))
+          .map(([x, v]) => x + " " + v)
+          .join(", ") +
+        ".",
+    ]),
+  );
   return (
     <>
       <div className="sub">
@@ -331,7 +332,7 @@ export function Market({
             {Object.entries(explanation).map(([k, v]) => (
               <section key={k} className="pad">
                 <h3>
-                  <em style={{ background: colors[k] }} />
+                  <em style={{ background: colorOf(k) }} />
                   {k}
                 </h3>
                 <p>{v}</p>
