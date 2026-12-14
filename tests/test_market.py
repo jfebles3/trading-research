@@ -56,6 +56,19 @@ class MarketTests(unittest.TestCase):
         params = pages.call_args.args[2]
         self.assertEqual((params["feed"], params["end"]), ("iex", "2025-01-14"))
 
+    def test_daily_outside_cache(self):
+        bar = dict(t="2026-12-11T05:00:00Z", o=1, h=2, l=0.5, c=1.5, v=9)
+        with patch.object(market, "client"), patch.object(data, "available", return_value=False), \
+                patch.object(data, "manifest", return_value={"end": "2026-12-11"}), \
+                patch.object(market, "pages", return_value=[{"bars": {"AMD": [bar]}}]) as pages:
+            market.fetched.cache_clear()
+            self.assertEqual(market.daily("AMD"), [dict(time="2026-12-11", open=1, high=2, low=0.5,
+                                                         close=1.5, volume=9)])
+            with patch.object(market, "symbols", return_value=["AMD"]):
+                self.assertEqual(market.market("closing-prices", {}), {"AMD": 1.5})
+        params = pages.call_args.args[2]
+        self.assertEqual((params["feed"], params["adjustment"], params["end"]), ("sip", "split", "2026-12-12"))
+
     def test_unknown_symbol(self):
         with self.assertRaises(ValueError):
             market.market("stream", {"symbol": "UNKNOWN"})
