@@ -162,7 +162,11 @@ def evaluate(trial, source):
             spec = trials()[trial]
             previous = latest(trial)
             if spec["engine"] != fingerprint(spec["plan"]["strategies"]):
-                raise ValueError("Engine changed. Restore the frozen version or register a new trial.")
+                from trading_research.backtest import frozen
+                outcome = frozen.evaluate(spec, previous, source, now())
+                record(db, trial, "Evaluated", outcome)
+                db.commit()
+                return outcome
             dates = pd.DatetimeIndex(spec["dates"])
             start = dates[-spec["sessions"]]
             today = pd.Timestamp(now().astimezone(NY).date())

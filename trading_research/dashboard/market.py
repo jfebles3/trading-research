@@ -27,11 +27,12 @@ def limit():
 
 
 def symbols():
-    """Saved chart list. Seeded once from the watchlist and the research groups."""
+    """Saved chart list. Seeded once from the watchlist and the Backtesting page's default group, so it leaves room."""
     if CHARTS.exists():
         return json.loads(CHARTS.read_text(encoding="utf8"))
     cfg = config.load()
-    return list(dict.fromkeys(cfg["limits"]["watchlist"] + sum(cfg["groups"].values(), [])))[:limit()]
+    seed = cfg["limits"]["watchlist"] + cfg["groups"][cfg["study"]["default_group"]]
+    return list(dict.fromkeys(seed))[:limit()]
 
 
 def lists():

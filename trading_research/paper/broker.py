@@ -127,10 +127,12 @@ class AlpacaPaper:
             raise ValueError("invalid trade price")
         return price
 
-    def news(self, symbol, limit=5):
-        resp = self._call("GET", f"{DATA_URL}/v1beta1/news", {"symbols": symbol, "limit": limit})
+    def news(self, symbol, limit=5, start=None):
+        """Recent headlines. `symbol` may be a comma-separated list."""
+        resp = self._call("GET", f"{DATA_URL}/v1beta1/news",
+                          {"symbols": symbol, "limit": limit, **({"start": start} if start else {})})
         return [{"time": n["created_at"], "source": n["source"], "headline": n["headline"],
-                 "summary": n.get("summary", "")} for n in resp.get("news", [])]
+                 "summary": n.get("summary", ""), "symbols": n.get("symbols", [])} for n in resp.get("news", [])]
 
     def lookup(self, client_order_id):
         return order_state(self._call("GET", f"{PAPER_URL}/v2/orders:by_client_order_id",

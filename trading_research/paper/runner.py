@@ -13,6 +13,7 @@ import pandas as pd
 from trading_research import config, data
 from trading_research.alpaca_history import NY
 from trading_research.backtest import study
+from trading_research.backtest.research import hit, size
 from trading_research.daily_update import target
 from trading_research.paper import execution
 from trading_research.strategies import daily
@@ -67,7 +68,7 @@ def history(db):
 
 
 def plan(cfg, close, rows, past):
-    """Orders for the next session from the last completed close, mirroring the daily replay's rules."""
+    """Orders for the next session from the last completed close, with the daily replay's sizing and pauses."""
     names, budget = settings(cfg)
     p = study.study_plan(cfg, cfg["study"]["default_risk"])
     fee, last = p.bps / 10000, close.iloc[-1]
@@ -75,7 +76,7 @@ def plan(cfg, close, rows, past):
 
     def paused(name, equity, start, pause):
         peak, before = past.get(name, (start, False))
-        return before or equity <= max(peak, start, equity) * (1 - pause)
+        return before or hit(equity, max(peak, start, equity), pause)
 
     out = []
     for name in names:
@@ -94,13 +95,13 @@ def plan(cfg, close, rows, past):
             if symbol in book["qty"] or stop:
                 continue
             unit = last[symbol] * (1 + p.gap_reserve) * (1 + fee)
-            qty = int(p.cap * equity / unit)
+            qty = int(size(p, equity, last[symbol]))
             if qty >= 1 and qty * unit <= min(cash, p.cap * equity):
                 cash -= qty * unit
                 orders.append(dict(symbol=symbol, side="buy", qty=qty, reason=f"{name} entry signal on {symbol}"))
         out.append(dict(name=name, equity=equity, paused=stop, holdings=book["qty"], orders=orders))
     total = sum(s["equity"] for s in out)
-    combined = paused(PORTFOLIO, total, budget, cfg["drawdown"]["combined"]["pause"]) if out else False
+    combined = paused(PORTFOLIO, total, budget, p.combined) if out else False
     if combined:  # a portfolio-wide pause blocks every new buy; exits still go out
         for s in out:
             s["orders"] = [o for o in s["orders"] if o["side"] == "sell"]

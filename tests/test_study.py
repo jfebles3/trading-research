@@ -79,6 +79,16 @@ class StudyTests(unittest.TestCase):
             self.assertEqual(saved["data_sha256"], settings["data_sha256"])
             self.assertTrue((first / "orders.csv").exists())
 
+    def test_holdout_hides_later_years_until_final_check(self):
+        cut = str(self.dates[205].date())
+        snap, _, equity, _ = study.compare(self.raw, self.plan, self.symbols, holdout=cut)
+        self.assertEqual((snap["end"], snap["final_check"]), (str(self.dates[204].date()), False))
+        self.assertEqual(equity.index[-1], self.dates[204])
+        snap, _, equity, _ = study.compare(self.raw, self.plan, self.symbols, holdout=cut, final=True)
+        self.assertEqual((snap["start"], snap["end"], snap["final_check"]), (cut, str(self.dates[-1].date()), True))
+        with self.assertRaisesRegex(ValueError, "held-out"):
+            study.compare(self.raw, self.plan, self.symbols, holdout="2030-01-01")
+
     def test_pause_blocks_new_entries_and_preserves_exits(self):
         plan = replace(self.plan, warn=.002, pause=.005)
         raw = self.raw

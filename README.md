@@ -1,4 +1,4 @@
-﻿# Trading Research
+ï»¿# Trading Research
 
 Personal Python project for comparing systematic trading strategies on the same data and budget. The current app runs local simulations. Cached prices and CSV imports work offline. Refreshing market data requires Alpaca data credentials.
 
@@ -21,9 +21,10 @@ The original Streamlit dashboard remains available with `python -m streamlit run
 ## Run a comparison
 
 1. Use **Backtesting ? Refresh Alpaca data** to download the latest completed sessions, or bring a CSV from another permitted source.
-2. In **Backtesting**, choose a group from `[groups]` in [config.toml](config.toml) (Watchlist and Sector ETFs by default) and a risk profile.
+2. In **Backtesting**, choose a group from `[groups]` in [config.toml](config.toml) (Sector ETFs by default) and a risk profile. Groups under `[study] hindsight_groups` (the Watchlist) show a warning: they hold today's winners, so their past results look better than anyone could have achieved.
 3. Upload a daily CSV you have permission to use, or select the local Alpaca SIP cache. Each group needs all the symbols listed, including SPY. Extra symbols are ignored.
-4. Select **Compare strategies**. Each rule starts with its own balance. The chart includes SPY, an equal starting basket and cash. Check the order log for skipped trades.
+4. Select **Compare strategies**. Each rule starts with its own balance. The chart includes SPY, an equal starting basket and cash. Check the order log for skipped trades. The **Equal portfolio** row is the `[paper] strategies` (or every strategy, before any is admitted) splitting one balance, with the portfolio-wide pause at `[drawdown] combined`.
+   Backtests on the Alpaca cache stop the day before `[study] holdout_start` (2023-01-01). **Final check** runs only the held-out years since then and is saved as a final-check run. The page counts every strategy setting tried so far and warns when settings were already final-checked: each extra look at the same years makes them a weaker test.
 5. **Overview** shows the latest replay. Change the strategy, chart range or comparison lines. **Strategies** ranks rules by Sharpe, net return or smallest drop. **History** lets you reopen runs and compare two summaries side by side.
 
 ## Market data
@@ -60,12 +61,12 @@ Daily changes include the first close relative to starting cash. Volatility uses
 
 Open **Calendar** under Quant Lab and select a saved daily run and a strategy. Switch between dollar P&L, percentage return and closing balance. Select a session to see fills, blocked orders, fees and realized results. The **Year** heatmap opens the corresponding month when you select a day.
 
-Daily P&L is the change in closing account value, including open positions. The first session uses starting cash. Displayed dollar totals reconcile to the cent. Returns use unrounded balances. Weekly results cover the visible part of each Monday–Friday week. Winning-day percentages include flat sessions, which interrupt streaks. Days without data are excluded. A fill is an executed buy or sell, and a sell's realized result covers the whole holding period.
+Daily P&L is the change in closing account value, including open positions. The first session uses starting cash. Displayed dollar totals reconcile to the cent. Returns use unrounded balances. Weekly results cover the visible part of each Mondayâ€“Friday week. Winning-day percentages include flat sessions, which interrupt streaks. Days without data are excluded. A fill is an executed buy or sell, and a sell's realized result covers the whole holding period.
 
 ## Forward testing
 
 1. Open **Forward testing** and review the universe, risk profile, trial length and trade minimums. Select **Freeze and register** before collecting results. Registration saves the rules' code fingerprint, settings, evaluation criteria and NYSE session dates. The first session is strictly after registration in New York. Each rule begins in cash. Earlier prices warm up indicators only.
-2. After the first session, supply a daily CSV or update your local snapshots. Include the full date range shown in the app, including warm-up and all previously evaluated rows. Use completed dates through yesterday in New York. Click **Update trial** after adding sessions. Updates are manual. Gaps, changes to previously evaluated prices and changed engine code are rejected. Preserve your original prices and code locally.
+2. After the first session, supply a daily CSV or update your local snapshots. Include the full date range shown in the app, including warm-up and all previously evaluated rows. Use completed dates through yesterday in New York. Open trials are graded automatically after each Alpaca update that adds sessions, and **Update trial** still works with a CSV. Sessions filled from Massive wait until Alpaca replaces them. Gaps, changes to previously evaluated prices and changed engine code are rejected. Preserve your original prices and code locally.
 3. Review progress, trade counts and results. The defaults are **252 sessions**, **3** separate trades for each crossover rule and **10** for Breakout. Set `min_trades` per strategy and `sessions` under `[trials]` in [config.toml](config.toml). These are research assumptions. Count closed positions in exit order, skipping any whose entry overlaps a counted position, including its exit day. This reduces double-counting but does not establish statistical independence.
 4. Results stay **Inconclusive** until the window ends and the rule meets its trade minimum. A short sample at the end stays inconclusive. To pass, net return must strictly exceed every benchmark in `[trials] benchmarks` (cash, SPY and the equal basket by default) and the strategy's `control` without triggering a drawdown pause. By default Crossover is the control for Relative strength and Breakout, and Breakout is the control for Crossover. A strategy without a control needs at least one benchmark. Other adequately sampled results are **Failed**. The window never extends to improve a score.
 
@@ -84,9 +85,9 @@ Use split-adjusted prices, one row per symbol per session and a common calendar.
 
 ## AI trial
 
-Open **AI trial** and select **Get next session's pick** before 09:30 New York time. `claude -p` runs on your signed-in Claude subscription, with no tools and with `ANTHROPIC_API_KEY` removed so it never bills the paid API. It reads the cached daily data for the `[ai] group` (returns, moving averages, RSI and ATR) and picks up to `max_picks` long positions, or cash. The prices must run through the last completed session.
+Open **AI trial** and select **Get next session's pick** before 09:30 New York time. `claude -p` runs on your signed-in Claude subscription, with no tools and with `ANTHROPIC_API_KEY` removed so it never bills the paid API. It reads the cached daily data for the `[ai] group` (returns, moving averages, RSI and ATR) and picks up to `max_picks` long positions, or cash. The prompt also lists the last three days of headlines from the free Alpaca News API, and they are saved with the pick. The prices must run through the last completed session.
 
-Each pick is saved in `logs/ai-picks.sqlite3` with a timestamp and can never be redone, so a poor pick cannot be swapped for a better one. A reply that arrives after the open is discarded. Grading holds the picks from the session's open to the next open, charges `[study] bps` on every change, and counts a session without a saved pick as cash. After `[trials] sessions`, the trial passes only if it beat every `[trials] benchmarks` entry. The page also shows returns over picked sessions only. To pick unattended, schedule `python -m trading_research.ai.picks` before the open. It uses your subscription's usage limits. Nothing here sends orders.
+Each pick is saved in `logs/ai-picks.sqlite3` with a timestamp and can never be redone, so a poor pick cannot be swapped for a better one. A reply that arrives after the open is discarded. Grading holds the picks from the session's open to the next open, charges `[study] bps` on every change, and counts a session without a saved pick as cash. It is graded by the same rule as the forward trials: after `[trials] sessions` and at least `[ai] min_trades` separate positions, it passes only if it beat every `[trials] benchmarks` entry. The page also shows returns over picked sessions only. A Task Scheduler task, **Trading Research - AI pick**, runs `python -m trading_research.ai.picks` at 08:00 local time on weekdays and catches up after missed starts; a run after the open picks for the next session. It has no window, so a failed run shows only as a missing pick. Disable it in Task Scheduler to pick by hand. It uses your subscription's usage limits. Nothing here sends orders.
 
 ## Paper trading
 
@@ -94,7 +95,21 @@ List strategies under `[paper] strategies` in config.toml to admit them. They sp
 
 Each strategy's cash and holdings come from its own filled orders, so several strategies stay separate in one paper account. Use a paper account for this alone. Exits stay pending until filled. Each strategy pauses new buys at the `[study] default_risk` drawdown, and the whole portfolio pauses at `[drawdown] combined`. Every order still passes the guardrails in [guardrails.py](trading_research/paper/guardrails.py). Change the admitted list only while every strategy holds nothing.
 
-**Run on cached Watchlist** backtests the equal portfolio: each strategy replays on its share of the budget. The portfolio-wide pause is not simulated.
+The paper runner sizes buys and applies pauses with the same code as the backtest. Every saved backtest includes the **Equal portfolio** row for these strategies.
+
+## AI research
+
+Open **AI research** and select **Start research run**. A run repeats research passes until 3 ideas are Robust or 25 passes are used; **Stop** ends it after the current pass. Each pass, `claude -p` (Opus, on your subscription, web search and fetch only) proposes one daily strategy for `[ai] research_group` (Asset classes: stocks, bonds, gold, commodities and real estate), preferably from research published before `lockbox_start`, using the existing strategy types and the recent research log to discourage repeated ideas. The skeptic in [skeptic.py](trading_research/backtest/skeptic.py) then tries to break it on the years before `holdout_start`, which must leave at least 3 years after warmup: the chosen settings must beat SPY's Sharpe ratio, and at least 60% of nearby settings (each period Â±20%) must keep 80% of its Sharpe. It must also beat SPY on the held-out years up to `lockbox_start`, another group (`[study] other_group`, Global assets for Asset classes), 20bp costs, without its best stock and with one more day of delay, and stay unpaused with the conservative drawdown limit. **Robust** passes all checks, **Fragile** passes the training length, training years and held-out years only, and **Failed** misses one of those.
+
+The model can choose a built-in rule or supply buy and sell expressions for the [formula interpreter](trading_research/strategies/formula.py). It only accepts arithmetic, comparisons, boolean combinations and a fixed list of backward-looking price functions. The app rejects Python code. New ideas run in a separate process with a 10-minute limit. The settings sweep samples at most 125 combinations directly, including the proposed settings.
+
+Training, held-out evaluation and the locked check each require the strategy's minimum number of non-overlapping closed positions (10 for AI proposals). For new entries the dashboard shows an approximate one-sided test of the held-out Sharpe advantage over SPY, using paired daily returns with a 10-lag Bartlett variance estimate. The Bonferroni adjustment counts every logged sweep setting, including earlier attempts. This diagnostic does not determine approval. Adaptive research can still overfit.
+
+**Approve** checks the frozen engine, settings, groups and price fingerprints. A change requires a new test. Later sessions stay outside the frozen window. A SQLite transaction reserves the rule's identity before opening the locked years. Renaming, removing or concurrently approving the same rule cannot unlock another look. An interrupted locked check consumes the reservation. Passing rules join comparisons automatically. Use **Dismiss** or **Remove** on the research page to manage the list.
+
+Keep both local databases under `logs/` when moving the app. `ai-strategies.sqlite3` stores the queue, claims and approvals. `research.sqlite3` imports the previous JSONL log on first write and stores attempts. The JSONL and [research.md](research.md) exports continue. Legacy Python candidates must be proposed again as formulas. Run `python -m trading_research.backtest.skeptic "<name>"` to check any configured strategy, or schedule `python -m trading_research.ai.research` for unattended passes. Each pass uses your plan's usage limits. Nothing here sends orders.
+
+The December 15 forward trials use their original engine from Git revision `3eb683b`. Keep that revision available locally. The app verifies the original file fingerprint, runs the frozen engine against a temporary journal and appends the resulting evaluation to the existing trial. Unknown engine changes and missing history produce a visible trial error.
 
 ## Configuration
 
@@ -114,10 +129,10 @@ Each comparison saves settings, data and engine fingerprints, equity curves, met
 | [dashboard.py](dashboard.py) | Legacy Streamlit interface |
 | [trading_research/data.py](trading_research/data.py) | Local historical snapshot reader |
 | [strategies](trading_research/strategies/) | Daily rules and indicators |
-| [backtest](trading_research/backtest/) | Simulation, comparison, metrics and run storage |
+| [backtest](trading_research/backtest/) | Simulation, portfolio, comparison, skeptic checks and run storage |
 | [dashboard](trading_research/dashboard/) | Report presentation and archive viewer |
 | [paper](trading_research/paper/) | Alpaca paper adapter, limits, order reconciliation and the strategy runner |
-| [ai](trading_research/ai/) | AI forward-trial picks and experimental model adapters |
+| [ai](trading_research/ai/) | AI forward-trial picks, research passes and experimental model adapters |
 | [tests](tests/) | Offline tests with simulated brokers and models |
 
 Run `python -m unittest -q` in the project environment. After refreshing the default universes, run `python -m trading_research.backtest.audit_run` to rebuild **Archived study** from Alpaca under `logs/alpaca/audit/`. Its early window starts in 2017 after indicator warm-up.
@@ -126,4 +141,4 @@ Run `python -m unittest -q` in the project environment. After refreshing the def
 
 The dashboard submits Alpaca paper orders only for admitted strategies, only when you click Send. It never trades real money. The old coaching interface, manual tickets and standalone submission command have been retired. See the [research plan](docs/roadmap.md) for the next stages.
 
-Historical results are exploratory. The current watchlist was selected with hindsight, opening prices approximate fills, and changing the rules after seeing results introduces selection bias.
+Historical results are exploratory. The Watchlist was selected with hindsight, the AI research pass tries many ideas (some will pass by luck), opening prices approximate fills, and changing the rules after seeing results introduces selection bias.

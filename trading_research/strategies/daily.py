@@ -3,6 +3,7 @@ with warmup(**periods) and signals(close, spy, **periods) returning buy and sell
 from importlib import import_module
 from pathlib import Path
 import re
+import pandas as pd
 
 GRADING = ("type", "control", "min_trades")  # trial settings, not signal periods
 
@@ -24,7 +25,8 @@ def periods(spec):
 
 def warmup(spec):
     values = periods(spec)
-    if not all(type(v) is int and v >= 1 for v in values.values()):
+    if not all(type(v) is int and v >= 1 for k, v in values.items()
+               if not (spec["type"] == "formula" and k == "formula")):
         raise ValueError(f"{spec.get('type')} periods must be positive whole numbers")
     try:
         return module(spec).warmup(**values)
@@ -34,4 +36,9 @@ def warmup(spec):
 
 def signals(close, spec):
     """Event masks at the close. SPY supplies the benchmark only."""
-    return module(spec).signals(close.drop(columns="SPY"), close.SPY, **periods(spec))
+    prices = close.drop(columns="SPY")
+    masks = module(spec).signals(prices, close.SPY, **periods(spec))
+    if len(masks) != 2 or not all(isinstance(m, pd.DataFrame) and m.index.equals(prices.index)
+                                  and m.columns.equals(prices.columns) and (m.dtypes == bool).all() for m in masks):
+        raise ValueError("Expected two boolean masks aligned to all tradable prices.")
+    return masks

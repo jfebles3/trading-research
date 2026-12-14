@@ -5,6 +5,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+ADDED = ROOT / "logs" / "ai-strategies.json"  # legacy import, registry uses the .sqlite3 sibling
 
 
 def load(path=ROOT / "config.toml"):
@@ -24,6 +25,24 @@ def load(path=ROOT / "config.toml"):
                 raise ValueError(f"{key} must be between 0 and 1 (0.10 means 10%)")
         if type(limits["max_orders_per_run"]) is not int or limits["max_orders_per_run"] < 1:
             raise ValueError("max_orders_per_run must be a whole number of at least 1")
+        study = cfg.get("study")  # the agent reads a config with [limits] only
+        if study and (study["default_group"] not in cfg["groups"]
+                      or not set(study["hindsight_groups"]) <= set(cfg["groups"])):
+            raise ValueError("[study] default_group and hindsight_groups must name [groups] entries")
+        if study and not study["holdout_start"] < study["lockbox_start"]:
+            raise ValueError("[study] lockbox_start must come after holdout_start")
+        pairs = study.get("other_group", {}) if study else {}
+        if pairs and not set(pairs) | set(pairs.values()) <= set(cfg["groups"]):
+            raise ValueError("[study] other_group must name [groups] entries")
+        if "ai" in cfg and cfg["ai"].get("research_group", cfg["study"]["default_group"]) not in cfg["groups"]:
+            raise ValueError("[ai] research_group must name a [groups] entry")
+        if "strategies" in cfg:
+            from trading_research.ai.registry import approved
+            added = approved()
+            if set(added) & set(cfg["strategies"]):
+                raise ValueError("an AI-added strategy has the same name as one in [strategies]")
+            cfg["strategies"].update(added)
+            cfg["added"] = list(added)
     except KeyError as e:
         raise ValueError(f"{path.name} is missing {e}") from None
     except ValueError as e:

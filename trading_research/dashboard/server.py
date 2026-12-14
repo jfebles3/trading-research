@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 import pandas as pd
 
 from trading_research import config, data, daily_update, massive_check
-from trading_research.ai import picks
-from trading_research.backtest import forward, intraday, portfolio, study
+from trading_research.ai import picks, research
+from trading_research.backtest import forward, intraday, skeptic, study
 from trading_research.dashboard.analytics import analyze
 
 STATIC = config.ROOT / "frontend" / "dist"
@@ -100,7 +100,24 @@ def dispatch(action, payload):
         result = (runner.preview if action == "paper" else runner.send)(client(), cfg)
         return json.loads(json.dumps(result, default=str))
     if action == "ai-pick":
-        return picks.pick(cfg)
+        return picks.pick(cfg, news=picks.headlines)
+    if action == "research":
+        return research.state(cfg)
+    if action == "research-run":
+        from trading_research.dashboard.market import client
+        try:
+            news = research.headlines(client(), cfg["groups"][research.group(cfg)])
+        except Exception:  # ideas do not need news
+            news = []
+        return research.start(cfg, headlines=news)
+    if action == "research-stop":
+        return research.STOP.set()
+    if action == "research-approve":
+        return research.approve(payload["name"])
+    if action == "research-dismiss":
+        return research.dismiss(payload["name"])
+    if action == "research-remove":
+        return research.remove(payload["name"])
     if action == "ai-trial":
         saved = picks.picks()
         symbols = picks.settings(cfg)[0]
@@ -111,19 +128,28 @@ def dispatch(action, payload):
     groups = cfg["groups"]
     profiles = {k: v for k, v in cfg["drawdown"].items() if k != "combined"}
     if action == "init":
-        runs = []
+        runs, metas = [], []
         for key, path in folders().items():
             meta = json.loads((path / "settings.json").read_text(encoding="utf8"))
-            runs.append(dict(id=key, **{k: meta.get(k) for k in ("universe", "risk_profile", "start", "end")}))
+            metas.append(meta)
+            runs.append(dict(id=key, **{k: meta.get(k) for k in ("universe", "risk_profile", "start", "end",
+                                                                  "final_check", "created_utc")}))
+        finals = [r for r in runs if r["final_check"]]
+        # Skeptic checks also use the held-out years.
+        checked = study.tried([m for m in metas if m.get("final_check")]) | {
+            study.setting(e["spec"]) for e in skeptic.history()}
         return dict(groups=groups, local={k: local(v) for k, v in groups.items()}, profiles=profiles,
                     cache=data.manifest(), update=daily_update.status(), archive=data.archive_path().exists(),
                     morning=data.available(cfg["limits"]["watchlist"], "bars"),
-                    risk=cfg["study"]["default_risk"], cash=cfg["study"]["starting_cash"],
+                    risk=cfg["study"]["default_risk"], default_group=cfg["study"]["default_group"],
+                    hindsight=cfg["study"]["hindsight_groups"], cash=cfg["study"]["starting_cash"],
                     bps=cfg["study"]["bps"], cap=cfg["limits"]["max_position_pct"],
                     loss=cfg["limits"]["daily_loss_limit_pct"], orders=cfg["limits"]["max_orders_per_run"],
                     runs=runs, trials=forward.trials(), events=forward.history(),
                     strategies=cfg["strategies"], trial_defaults=cfg["trials"],
-                    paper=cfg.get("paper", {}), ai=cfg.get("ai", {}))
+                    paper=cfg.get("paper", {}), ai=cfg.get("ai", {}), added=cfg.get("added", []), holdout=cfg["study"]["holdout_start"],
+                    tried=len(study.tried(metas) | skeptic.tried()), final_checks=len(finals) + len(skeptic.history()),
+                    rechecked=[n for n, s in cfg["strategies"].items() if study.setting(s) in checked])
     group, risk = payload["group"], payload["risk"]
     if risk not in profiles:
         raise ValueError("Select a daily risk profile.")
@@ -131,14 +157,17 @@ def dispatch(action, payload):
     settings = payload["settings"]
     plan = replace(study.study_plan(cfg, risk), starting_cash=settings["cash"], bps=settings["bps"],
                    cap=settings["cap"], loss_limit=settings["loss"], max_orders=settings["orders"])
-    if action == "portfolio":
-        names = cfg.get("paper", {}).get("strategies") or list(cfg["strategies"])
-        summary, curve = portfolio.equal(prices(payload, symbols), plan, names)
-        return dict(names=names, summary=records(summary), equity=records(curve.reset_index()))
+    if action == "skeptic":
+        return skeptic.check(cfg, payload["name"])
     if action == "register":
         return forward.register(plan, symbols, group, risk, payload["sessions"], cfg["trials"]["benchmarks"])
     if action == "compare":
-        result = study.compare(prices(payload, symbols), plan, symbols)
+        # The [paper] strategies, or every strategy before any is admitted.
+        members = cfg.get("paper", {}).get("strategies") or list(cfg["strategies"])
+        result = study.compare(prices(payload, symbols), plan, symbols, members=members,
+                               # An uploaded CSV is your own data, so only the cache keeps years held out.
+                               holdout=None if "csv" in payload else cfg["study"]["holdout_start"],
+                               final=payload.get("final") is True)
         result[0].update(universe=group, risk_profile=risk,
                          price_source=data.CSV if "csv" in payload else data.PROVIDER,
                          cache=None if "csv" in payload else data.manifest())
