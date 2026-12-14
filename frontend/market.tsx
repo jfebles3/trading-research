@@ -117,6 +117,7 @@ function Candles({
         textColor: "#abb6ca",
         fontFamily: "Segoe UI, sans-serif",
         fontSize: 12,
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: "#202634" },
