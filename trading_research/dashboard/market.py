@@ -1,0 +1,188 @@
+"""Chart-only IEX stream. No orders, credential forwarding or writes to the research cache."""
+from datetime import datetime, timedelta
+from functools import lru_cache
+import json
+import threading
+import time
+
+import exchange_calendars as xc
+from websockets.sync.client import connect
+
+from trading_research import config, data
+from trading_research.alpaca_history import NY, pages
+from trading_research.paper.broker import AlpacaPaper
+
+STREAM = "wss://stream.data.alpaca.markets/v2/iex"
+
+
+def symbols():
+    cfg = config.load()
+    return sorted(set(cfg["limits"]["watchlist"] + cfg["study"]["sector_etfs"]))
+
+
+def client():
+    config.load_dotenv()
+    return AlpacaPaper()
+
+
+@lru_cache(maxsize=512)
+def hours(day):
+    calendar = xc.get_calendar("XNYS", start="2016-01-01", end=str(datetime.now(NY).year+2)+"-12-31")
+    if not calendar.is_session(day):
+        return None
+    return int(calendar.session_open(day).timestamp()), int(calendar.session_close(day).timestamp())
+
+
+def minute_bar(item):
+    stamp = datetime.fromisoformat(item["t"].replace("Z", "+00:00"))
+    day = stamp.astimezone(NY).date().isoformat()
+    session = hours(day)
+    t = int(stamp.timestamp())
+    if not session or not session[0] <= t < session[1]:
+        return None
+    return dict(time=t-t%60, day=day, start=session[0], open=item["o"], high=item["h"],
+                low=item["l"], close=item["c"], volume=item["v"])
+
+
+def recent(symbol, before=None):
+    """Page back in New York calendar days. Never fill missing IEX minutes."""
+    today = datetime.now(NY).date()
+    end = min(today+timedelta(days=1), datetime.fromisoformat(before).date()) if before else today+timedelta(days=1)
+    start = max(end-timedelta(days=14), datetime(2016, 1, 1).date())
+    if start >= end:
+        return dict(minutes=[], previous=None)
+    params = dict(symbols=symbol, timeframe="1Min", feed="iex", adjustment="split", limit=10000,
+                  start=start.isoformat(), sort="asc")
+    if end <= today:
+        params["end"] = (end-timedelta(days=1)).isoformat()
+    rows = []
+    for page in pages(client(), "/v2/stocks/bars", params):
+        for item in page["bars"].get(symbol, []):
+            bar = minute_bar(item)
+            if bar and bar["day"] < end.isoformat():
+                rows.append(bar)
+    return dict(minutes=rows, previous=start.isoformat() if start.year>2016 or start.day>1 or start.month>1 else None)
+
+
+def daily(symbol):
+    if not data.available([symbol]):
+        return []
+    frame = data.source(data.DATA, "history", [symbol])
+    frame["time"] = frame.date.dt.strftime("%Y-%m-%d")
+    return frame[["time", "open", "high", "low", "close", "volume"]].to_dict("records")
+
+
+class Tape:
+    """Hold the latest trades and authoritative minute bars until REST catches up."""
+    def __init__(self):
+        self.minutes = {}
+        self.quotes = {}
+
+    def accept(self, item):
+        kind, symbol = item["T"], item["S"]
+        if kind == "t":
+            stamp = datetime.fromisoformat(item["t"].replace("Z", "+00:00"))
+            if stamp.timestamp() < self.quotes.get(symbol, {}).get("time", 0):
+                return
+            price = item["p"]
+            self.quotes[symbol] = dict(price=price, time=stamp.timestamp())
+            bar = minute_bar(dict(t=item["t"], o=price, h=price, l=price, c=price, v=item["s"]))
+            if not bar:
+                return
+            bucket = self.minutes.setdefault(symbol, {})
+            prior = bucket.get(bar["time"])
+            if prior:
+                if not prior.get("pending"):
+                    return
+                bar.update(open=prior["open"], high=max(price, prior["high"]), low=min(price, prior["low"]),
+                           volume=prior["volume"]+item["s"])
+            bar["pending"] = True
+        else:
+            bar = minute_bar(item)
+            if not bar:
+                return
+            bucket = self.minutes.setdefault(symbol, {})
+        bucket[bar["time"]] = bar
+        if len(bucket)>400:
+            del bucket[min(bucket)]
+
+
+class Feed:
+    """Share one WebSocket across tabs and stop after the last chart closes."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.worker = None
+        self.until = 0
+        self.state = "Connecting"
+        self.generation = 0
+        self.tape = Tape()
+
+    def snapshot(self, symbol):
+        now = datetime.now(NY)
+        session = hours(str(now.date()))
+        with self.lock:
+            self.until = time.monotonic()+30
+            if not self.worker or not self.worker.is_alive():
+                self.state = "Connecting"
+                self.worker = threading.Thread(target=self.run, daemon=True)
+                self.worker.start()
+            bars = self.tape.minutes.get(symbol, {})
+            return dict(status=self.state, generation=self.generation, day=str(now.date()),
+                        regular=bool(session and session[0]<=now.timestamp()<session[1]),
+                        quotes=self.tape.quotes.copy(), minutes=sorted(bars.values(), key=lambda b: b["time"])[-4:])
+
+    def listen(self):
+        credentials = client().headers
+        with connect(STREAM, open_timeout=8, close_timeout=2, ping_interval=20, ping_timeout=15) as ws:
+            ws.recv(timeout=6)
+            ws.send(json.dumps(dict(action="auth", key=credentials["APCA-API-KEY-ID"],
+                                    secret=credentials["APCA-API-SECRET-KEY"])))
+            if json.loads(ws.recv(timeout=6))[0].get("msg") != "authenticated":
+                raise PermissionError()
+            names = symbols()
+            ws.send(json.dumps(dict(action="subscribe", trades=names, bars=names, updatedBars=names)))
+            while time.monotonic()<self.until:
+                try:
+                    batch = json.loads(ws.recv(timeout=3))
+                except TimeoutError:
+                    continue
+                with self.lock:
+                    for item in batch:
+                        kind = item["T"]
+                        if kind == "subscription":
+                            if any(not set(names).issubset(item.get(channel, []))
+                                   for channel in ("trades", "bars", "updatedBars")):
+                                raise RuntimeError("Incomplete IEX subscription")
+                            self.state = "Connected"
+                            self.generation += 1
+                            self.tape = Tape()
+                        elif kind=="error":
+                            raise RuntimeError("Subscription failed")
+                        elif kind in ("t", "b", "u"):
+                            self.tape.accept(item)
+
+    def run(self):
+        delay = 2
+        while time.monotonic()<self.until:
+            try:
+                self.listen()
+                delay = 2
+            except Exception as exc:
+                with self.lock:
+                    self.state = "Check Alpaca credentials" if isinstance(exc, PermissionError) else "Reconnecting"
+                time.sleep(delay)
+                delay = min(delay*2, 30)
+
+
+feed = Feed()
+
+
+def market(action, payload):
+    symbol = payload["symbol"]
+    if symbol not in symbols():
+        raise ValueError("Select a configured symbol")
+    if action=="stream":
+        return feed.snapshot(symbol)
+    if action=="minutes":
+        return recent(symbol, payload.get("before"))
+    return daily(symbol)

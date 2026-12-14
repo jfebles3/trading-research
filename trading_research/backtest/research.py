@@ -103,7 +103,7 @@ def drawdown_stress(returns, block=10, paths=1000, seed=42):
     return cutoff, float(worst[worst <= cutoff].mean())
 
 
-def replay(data, rule, start, plan=Plan(), end=None):
+def replay(data, rule, start, plan=Plan(), end=None, *, fresh_signals=False):
     """Start flat, use history only to warm up, and value open holdings at the final close."""
     def panel(col):
         return data.pivot(index="date", columns="symbol", values=col).sort_index()
@@ -116,6 +116,9 @@ def replay(data, rule, start, plan=Plan(), end=None):
     entries, exits = buy.to_numpy(), sell.to_numpy()
     dates = close.index
     first = int(dates.searchsorted(pd.Timestamp(start)))
+    if fresh_signals:
+        entries = entries.copy()
+        entries[:first] = False
     last = int(dates.searchsorted(pd.Timestamp(end), side="right")) if end else len(dates)
     if first < max(plan.slow, plan.breakout, plan.exit_days, plan.relative_period) + plan.delay or last <= first:
         raise ValueError("Supply enough completed sessions before the chosen start and at least one test day.")

@@ -1,6 +1,6 @@
 """Read-only evidence and local CSV replay. Accessible without a brokerage account."""
 import json
-from trading_research.config import ROOT
+from trading_research import data
 
 import pandas as pd
 import streamlit as st
@@ -32,16 +32,19 @@ def headline(row, cash):
 
 
 def render():
-    path = ROOT / "docs/archive/evidence.json"
+    path = data.archive_path()
+    if not path.exists():
+        st.info("No Alpaca archive yet. Refresh the cache and run the audit to generate it.")
+        return
     report = json.loads(path.read_text(encoding="utf8"))
     cash = report["plan"]["starting_cash"]
-    st.header("Archived study")
+    st.header("Archived study · Alpaca SIP")
     st.caption("HISTORICAL SIMULATION   /   $5,000 START   /   NO ORDERS")
     mode = st.radio("Time horizon", ["Daily", "5 minutes", "15 minutes"], horizontal=True)
     if mode == "Daily":
         left, right = st.columns(2)
         period = left.selectbox("Test window", ["Later", "Early"],
-                                format_func=lambda x: "2022 – Nov 2026" if x == "Later" else "2014 – 2021")
+                                format_func=lambda x: "2022 onward" if x == "Later" else "2017 – 2021")
         rule = right.selectbox("Strategy", list(RULES))
         rows = [v for v in report["daily"] if v["period"] == period]
         selected = next(v for v in rows if v["rule"] == rule)
@@ -60,17 +63,16 @@ def render():
             table(variants, ["test", "return_pct", "drawdown_pct", "completed"])
             st.caption("20 bp means 20 cents per $100 traded. Shorter and longer change the lookback windows by about 10%.")
             with st.expander("Would this work on other holdings?"):
-                st.write("Same rules and dates on nine sector ETFs. All three lagged the simple sector basket.")
+                st.write("Same rules and dates on nine sector ETFs.")
                 table(report["sectors"], ["rule", "return_pct", "drawdown_pct", "completed", "sharpe"])
                 st.caption(", ".join(report["sector_universe"][:-1]))
-                st.write("The daily returns of crossover and relative strength had a correlation of 0.994. "
-                         "They moved almost identically. Counting them as two independent votes would be misleading.")
+                st.write("Crossover and relative strength share a signal. Their returns can be correlated.")
         with st.expander("How bad could a year get?"):
             st.write(f"In 1,000 simulated years, about 5% had a drop of {abs(selected['stress_pct']):.1f}% "
                      f"or worse. Those drops averaged {abs(selected['tail_mean_pct']):.1f}%. These simulations reuse 10-day stretches from this test. Future losses can be larger.")
             st.dataframe(pd.DataFrame([r for r in report["years"]
                                        if (int(r["year"]) >= 2022) == (period == "Later")]).round(2), hide_index=True)
-            st.caption("Calendar returns in percent. The final year ends in November.")
+            st.caption("Calendar returns in percent. The final year may be partial.")
     else:
         minutes = int(mode.split()[0])
         rows = [r for r in report["intraday"] if r["bars"] == minutes]
@@ -78,13 +80,13 @@ def render():
         st.write("Wait for a completed candle to close above the first half-hour high. "
                  "Buy at the next bar and exit at 11 a.m. New York time.")
         headline(rows[0], cash)
-        st.info("Only 42 mornings from Oct 14 to Dec 11, 2026. Both timeframes lost money after modeled costs.")
+        st.info(f"Exploratory sample of {report['dates']['intraday'][2]} mornings.")
         curve = pd.DataFrame.from_dict(report["curves"][str(minutes)], orient="index")
         curve.index = pd.to_datetime(curve.index)
         st.line_chart(curve[["equity"]], y_label="Balance after exit ($)")
         table(rows, ["test", "return_pct", "drawdown_pct", "completed", "spy_pct"])
         st.caption("SPY morning buys at 9:30 and sells at 11 with nearly all cash each day. It takes much more "
-                   "exposure. Holding cash returned 0%. The input includes 39 bars reporting zero volume.")
+                   "exposure. Holding cash returned 0%.")
     st.caption("Today's watchlist favors technology stocks. Picking past winners can inflate results. "
                "The tests use whole shares, a 10% entry cap and 0.05% per fill. Actual fills can differ.")
     st.download_button("Download full study", path.read_bytes(), "evidence.json", "application/json")

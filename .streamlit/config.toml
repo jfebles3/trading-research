@@ -1,6 +1,3 @@
-# Look and feel of the terminal. Colors and type follow a calm, beginner-friendly fintech style:
-# near-black surfaces, one blue for actions, green/red kept for prices going up/down.
-
 [client]
 toolbarMode = "viewer"  # hide Streamlit's developer menu (Deploy, Rerun...)
 
@@ -9,32 +6,32 @@ gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#0052ff"             # actions only: buttons, selected options
-backgroundColor = "#0a0b0d"
-secondaryBackgroundColor = "#16181c"
+primaryColor = "#146d94"             # actions only: buttons, selected options
+backgroundColor = "#080e15"
+secondaryBackgroundColor = "#101c28"
 textColor = "#ffffff"
-borderColor = "#2a2d33"
+borderColor = "#283442"
 showWidgetBorder = true
 paddingTop = "1rem"
-linkColor = "#578bfa"
+linkColor = "#55d7fa"
 linkUnderline = false
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, 'Segoe UI', sans-serif"
-headingFontSizes = ["2.25rem", "1.5rem", "1.125rem"]
+font = "sans-serif"
+headingFontSizes = ["1.5rem", "1.12rem", "1rem"]
 headingFontWeights = [500, 500, 600]
-metricValueFontSize = "1.75rem"
+metricValueFontSize = "1.4rem"
 metricValueFontWeight = 500
-baseRadius = "0.75rem"
-buttonRadius = "full"                # pill buttons
+baseRadius = "0.15rem"
+buttonRadius = "0.15rem"
 greenColor = "#05b169"               # price up
 greenTextColor = "#27c485"
 redColor = "#cf202f"                 # price down
 redTextColor = "#f0616d"
-blueColor = "#0052ff"
-blueTextColor = "#578bfa"
+blueColor = "#146d94"
+blueTextColor = "#55d7fa"
 grayTextColor = "#a8acb3"
-chartCategoricalColors = ["#578bfa", "#f4b000", "#27c485", "#f0616d", "#a8acb3", "#b18cfe", "#4cc9f0"]
+chartCategoricalColors = ["#55d7fa", "#ffb454", "#82aaff", "#f0616d", "#a8acb3", "#b18cfe", "#4cc9f0"]
 
 [theme.sidebar]
-backgroundColor = "#111316"
-secondaryBackgroundColor = "#1c1f24"
+backgroundColor = "#0b131c"
+secondaryBackgroundColor = "#132131"
 headingFontSizes = ["1.25rem", "1.125rem", "1rem"]

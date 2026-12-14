@@ -1,0 +1,983 @@
+﻿import React, { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  Radio,
+  ChartNoAxesCombined,
+  FlaskConical,
+  History,
+  Settings2,
+  Archive,
+  Clock3,
+  Plus,
+  Play,
+  ShieldCheck,
+  Database,
+  ChartCandlestick,
+  CalendarDays,
+  Layers,
+  ArrowRight,
+  Activity,
+  PanelLeft,
+} from "lucide-react";
+import { Plot, money, pct } from "./chart";
+import {
+  api,
+  Data,
+  Report,
+  Market,
+  Metric,
+  Pick,
+  Summary,
+  Tabs,
+  useData,
+  download,
+} from "./report";
+import { Lab } from "./lab";
+import { Calendar } from "./calendar";
+import { MarketChart } from "./market";
+
+const pages = {
+  Overview: LayoutDashboard,
+  Market: Radio,
+  "Quant Lab": ChartCandlestick,
+  Calendar: CalendarDays,
+  Strategies: Layers,
+  Backtesting: FlaskConical,
+  "Forward testing": Activity,
+  History: History,
+  "Archived study": Archive,
+  "Intraday CSV": Clock3,
+  Settings: Settings2,
+};
+type Page = keyof typeof pages;
+type Options = {
+  cash: number;
+  cap: number;
+  bps: number;
+  orders: number;
+  loss: number;
+};
+const label = (run: Data) =>
+  run.universe + " · " + run.risk_profile + " · " + run.id;
+const descriptions: Record<string, string> = {
+  Backtesting:
+    "Replay the three daily rules against cash, SPY and an equal starting basket.",
+  "Forward testing":
+    "Freeze the rules and evaluation criteria before collecting new sessions.",
+  Settings:
+    "Changes apply to new simulations in this window. Frozen trials keep their original settings.",
+  "Intraday CSV":
+    "Explore a morning breakout using five-minute New York bars. Daily drawdown limits do not apply.",
+};
+
+function Table({ data }: { data: Data[] }) {
+  if (!data.length) return <p>No entries yet.</p>;
+  const keys = Object.keys(data[0]);
+  return (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            {keys.map((k) => (
+              <th key={k}>{k.replaceAll("_", " ")}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((row, i) => (
+            <tr key={i}>
+              {keys.map((k) => (
+                <td key={k}>
+                  {typeof row[k] === "number" && !Number.isInteger(row[k])
+                    ? row[k].toFixed(3)
+                    : String(row[k] ?? "—")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function Csv({ local, on }: { local: boolean; on: (f?: File) => void }) {
+  const [upload, set] = useState(!local);
+  return (
+    <>
+      <h3>Price data</h3>
+      {local && (
+        <Tabs
+          items={["Alpaca SIP", "Upload CSV"]}
+          value={upload ? "Upload CSV" : "Alpaca SIP"}
+          on={(s) => {
+            set(s === "Upload CSV");
+            on();
+          }}
+        />
+      )}
+      {(upload || !local) && (
+        <>
+          <input
+            required
+            aria-label="Upload prices"
+            type="file"
+            accept=".csv"
+            onChange={(e) => on(e.target.files?.[0])}
+          />
+          <p>Columns · date, symbol, open, high, low, close, volume</p>
+        </>
+      )}
+    </>
+  );
+}
+function Morning({ result }: { result: Data }) {
+  const x = result.summary;
+  return (
+    <section>
+      <div className="bar">
+        <h3>Opening range · {result.minutes} min</h3>
+        {result.orders && (
+          <button onClick={() => download("orders.csv", result.orders)}>
+            Download orders
+          </button>
+        )}
+      </div>
+      <div className="grid pad">
+        <Metric label="Net return">{pct(x.return_pct)}</Metric>
+        <Metric label="Worst drop">{pct(x.drawdown_pct)}</Metric>
+        <Metric label="Closed trades">{x.completed}</Metric>
+      </div>
+      <Plot rows={result.equity} primary="equity" defaults={["spy"]} />
+      <p>
+        SPY morning return {pct(x.spy_pct)} · {x.zero_bars} zero-volume bars
+      </p>
+    </section>
+  );
+}
+function Frozen({
+  id,
+  refresh,
+  busy,
+  run,
+}: {
+  id: string;
+  refresh: () => Promise<void>;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => void;
+}) {
+  const [file, set] = useState<File>(),
+    [rule, select] = useState("Crossover");
+  const data = useData<Data>("trial", { id });
+  if (!data) return <p>Loading trial…</p>;
+  const { spec: s, result: x } = data,
+    done = x?.sessions || 0;
+  return (
+    <>
+      <section className="pad">
+        <h3>
+          {s.universe} · {s.risk} · {done} / {s.sessions} sessions
+        </h3>
+        <progress max={s.sessions} value={done} />
+        <p>
+          {s.dates.at(-s.sessions)} — {s.dates.at(-1)} · {s.symbols.join(", ")}
+        </p>
+        {done < s.sessions && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(async () => {
+                await api("update", { id, csv: await file?.text() });
+                await refresh();
+              });
+            }}
+          >
+            <p>
+              Include every session from {s.dates[0]} through at least{" "}
+              {s.dates[s.dates.length - s.sessions + done]}. Use dates before
+              today in New York.
+            </p>
+            <Csv local={data.local} on={set} />
+            <button className="primary" disabled={busy}>
+              Update trial
+            </button>
+          </form>
+        )}
+        <details>
+          <summary>Frozen settings</summary>
+          <pre>{JSON.stringify(s, null, 2)}</pre>
+        </details>
+      </section>
+      {x && (
+        <>
+          <section>
+            <div className="bar">
+              <h3>Through {x.end}</h3>
+              <button onClick={() => download("trial-results.csv", x.summary)}>
+                Results CSV
+              </button>
+              <button onClick={() => download("trial-orders.csv", x.orders)}>
+                Orders CSV
+              </button>
+            </div>
+            <Table data={x.verdicts} />
+          </section>
+          <Market r={x.report} rule={rule} select={select} />
+        </>
+      )}
+    </>
+  );
+}
+function Setup({
+  page,
+  init,
+  settings,
+  save,
+  reload,
+  go,
+}: {
+  page: Page;
+  init: Data;
+  settings: Options;
+  save: (s: Options) => void;
+  reload: () => Promise<void>;
+  go: (p: Page) => void;
+}) {
+  const [group, setGroup] = useState("Watchlist"),
+    [risk, setRisk] = useState<string>(init.risk),
+    [file, setFile] = useState<File>();
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [msg, message] = useState("");
+  const [trial, setTrial] = useState(Object.keys(init.trials)[0] || ""),
+    [result, setResult] = useState<Data>(),
+    [version, inc] = useState(0);
+  const forward = page === "Forward testing",
+    morning = page === "Intraday CSV",
+    prefs = page === "Settings";
+  const profile = init.profiles[risk],
+    symbols = init.groups[group];
+  const check = init.update?.massive;
+  async function run(fn: () => Promise<void>) {
+    setError("");
+    message("");
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setError(String(e));
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const options = (s: Options) => ({
+    cash: s.cash,
+    bps: s.bps,
+    cap: s.cap,
+    orders: s.orders,
+    loss: s.loss,
+  });
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const values = Object.fromEntries(
+      [...new FormData(e.currentTarget)]
+        .filter(([k]) => k)
+        .map(([k, v]) => [k, Number(v)]),
+    );
+    run(async () => {
+      if (prefs) {
+        save({
+          cash: values.cash,
+          bps: values.bps,
+          cap: values.cap / 100,
+          loss: values.loss / 100,
+          orders: values.orders,
+        });
+        message("Settings applied to this session.");
+        return;
+      }
+      const payload = {
+        group,
+        risk,
+        settings: options(settings),
+        ...values,
+        csv: await file?.text(),
+      };
+      if (morning) {
+        setResult(await api("intraday", payload));
+        return;
+      }
+      if (forward) {
+        const id = await api<string>("register", payload);
+        await reload();
+        setTrial(id);
+        message("Trial registered.");
+        return;
+      }
+      await api("compare", payload);
+      await reload();
+      go("Overview");
+    });
+  }
+  function field(
+    k: string,
+    title: string,
+    v: number,
+    max = 1000000,
+    min = 1,
+    step = 1,
+  ) {
+    return (
+      <label key={k}>
+        {title}
+        <input
+          type="number"
+          required
+          name={k}
+          min={min}
+          max={max}
+          step={step}
+          defaultValue={v}
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      {!prefs && (
+        <section className="bar">
+          <span>
+            Alpaca SIP ·{" "}
+            {init.cache.end
+              ? "Cached through " + init.cache.end
+              : "No cached sessions"}
+            {init.cache.massive_sessions?.length > 0 && (
+              <span className="Warning">
+                {" "}
+                · Massive filled {init.cache.massive_sessions.join(", ")} until
+                Alpaca recovers
+              </span>
+            )}
+          </span>
+          <button
+            className="outline"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const cache = await api("refresh");
+                await reload();
+                setFile(undefined);
+                inc(version + 1);
+                message(
+                  (cache.massive_sessions?.length
+                    ? "Alpaca unavailable. Massive filled through "
+                    : "Alpaca SIP updated through ") +
+                    cache.end +
+                    ". Saved results remain unchanged.",
+                );
+              })
+            }
+          >
+            {busy ? "Working…" : "Refresh Alpaca data"}
+          </button>
+        </section>
+      )}
+      {check && (prefs || page === "Backtesting") && (
+        <section>
+          <div className="bar">
+            <span>
+              Massive · Daily closes {check.session} ·{" "}
+              {check.total
+                ? `${check.matched}/${check.total} within $0.01 of SIP`
+                : check.state}
+            </span>
+            <button
+              className="outline"
+              disabled={busy || !init.cache.end}
+              onClick={() =>
+                run(async () => {
+                  await api("check-closes");
+                  await reload();
+                })
+              }
+            >
+              Check closes
+            </button>
+          </div>
+          {check.state === "API key needed" && (
+            <p>
+              Set MASSIVE_API_KEY in .env to enable independent price checks.
+            </p>
+          )}
+          {check.missing?.length > 0 && (
+            <p className="Warning">
+              Missing from Massive · {check.missing.join(", ")}
+            </p>
+          )}
+          {check.differences?.map((d: Data) => (
+            <p className="Warning" key={d.symbol}>
+              {d.symbol} · Alpaca SIP ${d.alpaca} · Massive ${d.massive}
+            </p>
+          ))}
+        </section>
+      )}
+      {error && (
+        <div role="alert" className="error">
+          {error}
+        </div>
+      )}
+      {msg && (
+        <div role="status" className="success">
+          {msg}
+        </div>
+      )}
+      {forward && trial && (
+        <>
+          <label className="inline">
+            Registered trial
+            <select value={trial} onChange={(e) => setTrial(e.target.value)}>
+              {Object.entries(init.trials).map(([id, s]: [string, any]) => (
+                <option key={id} value={id}>
+                  {s.registered.slice(0, 10)} · {s.universe} · {s.risk} ·{" "}
+                  {id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Frozen
+            key={trial + version}
+            id={trial}
+            busy={busy}
+            run={run}
+            refresh={async () => {
+              await reload();
+              inc(version + 1);
+            }}
+          />
+        </>
+      )}
+      <div className="setup">
+        <section className="pad">
+          <h2>
+            {prefs
+              ? "Simulation defaults"
+              : morning
+                ? "Opening range breakout"
+                : forward
+                  ? "Register a daily trial"
+                  : "Daily comparison"}
+          </h2>
+          <p>{descriptions[page]}</p>
+          <form key={version} onSubmit={submit}>
+            {prefs ? (
+              <div className="fields">
+                {field(
+                  "cash",
+                  "Starting cash ($)",
+                  settings.cash,
+                  1e10,
+                  1,
+                  0.01,
+                )}
+                {field("bps", "Cost per fill (bp)", settings.bps, 500, 0, 0.01)}
+                {field(
+                  "cap",
+                  "Position limit (%)",
+                  settings.cap * 100,
+                  100,
+                  0.01,
+                  0.01,
+                )}
+                {field(
+                  "loss",
+                  "Daily loss limit (%)",
+                  settings.loss * 100,
+                  100,
+                  0.01,
+                  0.01,
+                )}
+                {field("orders", "Daily fill limit", settings.orders)}
+              </div>
+            ) : morning ? (
+              <label>
+                Signal interval
+                <select name="minutes">
+                  <option value="5">5 minutes</option>
+                  <option value="15">15 minutes</option>
+                </select>
+              </label>
+            ) : (
+              <>
+                <div className="fields">
+                  <label>
+                    Universe
+                    <Pick
+                      label="Universe"
+                      items={Object.keys(init.groups)}
+                      value={group}
+                      on={(v) => {
+                        setGroup(v);
+                        setFile(undefined);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Risk profile
+                    <Pick
+                      label="Risk profile"
+                      items={Object.keys(init.profiles)}
+                      value={risk}
+                      on={setRisk}
+                    />
+                  </label>
+                </div>
+                <div className="symbols">
+                  {symbols.map((s: string) => (
+                    <code key={s}>{s}</code>
+                  ))}
+                </div>
+                <small>SPY is a benchmark only.</small>
+              </>
+            )}
+            {forward ? (
+              <div className="fields">
+                {field("sessions", "Trial sessions", 252, 1260)}
+                {field("trend", "Trades per crossover rule", 3)}
+                {field("breakout", "Breakout trades", 10)}
+              </div>
+            ) : (
+              !prefs && (
+                <Csv
+                  key={group}
+                  local={morning ? init.morning : init.local[group]}
+                  on={setFile}
+                />
+              )
+            )}
+            <div className="inline">
+              <button className="primary" disabled={busy}>
+                <Play />
+                {busy
+                  ? "Processing…"
+                  : prefs
+                    ? "Apply settings"
+                    : forward
+                      ? "Freeze and register"
+                      : morning
+                        ? "Run simulation"
+                        : "Compare strategies"}
+              </button>
+              {prefs && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    save(options(init as Options));
+                    inc(version + 1);
+                    message("Defaults restored.");
+                  }}
+                >
+                  Restore defaults
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+        <section className="pad">
+          <h3>{prefs ? "Drawdown profiles" : "Simulation parameters"}</h3>
+          {prefs ? (
+            Object.entries(init.profiles).map(([k, p]: [string, any]) => (
+              <Metric key={k} label={k + " · warning / pause"}>
+                {p.warn * 100}% / {p.pause * 100}%
+              </Metric>
+            ))
+          ) : (
+            <>
+              <Metric label="Starting cash">{money(settings.cash)}</Metric>
+              <Metric label="Cost per fill">{settings.bps} bp</Metric>
+              <Metric label="Position limit">{settings.cap * 100}%</Metric>
+              {!morning && (
+                <>
+                  <Metric label="Drawdown warning">
+                    {profile.warn * 100}%
+                  </Metric>
+                  <Metric label="Pause threshold">
+                    {profile.pause * 100}%
+                  </Metric>
+                </>
+              )}
+            </>
+          )}
+          <p>
+            {morning
+              ? "Include SPY and at least one other symbol, 09:30 through 11:00 inclusive. Enter local times without an offset."
+              : forward
+                ? "The trial starts next exchange session. Each rule must beat cash, SPY, the equal basket and its control without pausing. Breakout controls Crossover. Crossover controls the others. Only non-overlapping closed trades count. Thin samples remain inconclusive."
+                : "A warning flags a loss from peak equity. A pause stops new entries but permits exits. Each strategy has its own starting cash."}
+          </p>
+        </section>
+      </div>
+      {result && <Morning result={result} />}
+      {forward && (
+        <section>
+          <div className="bar">
+            <h3>Experiment log</h3>
+          </div>
+          <Table data={init.events} />
+        </section>
+      )}
+    </>
+  );
+}
+function Archived({
+  rule,
+  select,
+}: {
+  rule: string;
+  select: (s: string) => void;
+}) {
+  const a = useData<Data>("archive"),
+    [period, set] = useState("Later");
+  if (!a) return <p>Loading archive…</p>;
+  const equity = Object.entries(a.curves[period]).map(
+    ([date, v]: [string, any]) => ({
+      ...v,
+      date: date.length === 7 ? date + "-01" : date,
+    }),
+  );
+  const intraday = ["5", "15"].includes(period);
+  return (
+    <>
+      <div className="bar">
+        <h3>Alpaca SIP study through {a.provider.end}</h3>
+        <Tabs
+          items={["Early", "Later", "5 min", "15 min"]}
+          value={intraday ? period + " min" : period}
+          on={(s) => set(s.split(" ")[0])}
+        />
+        <button onClick={() => download("evidence.json", JSON.stringify(a))}>
+          Export study
+        </button>
+      </div>
+      {intraday ? (
+        <>
+          <Morning
+            result={{
+              summary: a.intraday.find((x: Data) => x.bars === Number(period)),
+              equity,
+              minutes: period,
+            }}
+          />
+          <Table
+            data={a.intraday.filter((x: Data) => x.bars === Number(period))}
+          />
+        </>
+      ) : (
+        <>
+          <Market
+            r={{
+              meta: {
+                example: true,
+                plan: a.plan,
+                universe: "Alpaca SIP archive",
+                risk_profile: "original",
+                start: equity[0].date.slice(0, 7),
+                end: equity.at(-1).date.slice(0, 7),
+              },
+              summary: a.daily.filter((x: Data) => x.period === period),
+              equity,
+            }}
+            rule={rule}
+            select={select}
+          />
+          <p>
+            Month-end values indexed by month. This historical watchlist was
+            chosen with hindsight.
+          </p>
+          {period === "Later" && (
+            <>
+              <h3>Cost and parameter stress</h3>
+              <Table data={a.stress.filter((x: Data) => x.rule === rule)} />
+              <h3>Sector results</h3>
+              <Table data={a.sectors} />
+            </>
+          )}
+          <h3>Calendar years</h3>
+          <Table
+            data={a.years.filter(
+              (x: Data) => Number(x.year) >= 2022 === (period === "Later"),
+            )}
+          />
+        </>
+      )}
+    </>
+  );
+}
+function Saved({
+  init,
+  page,
+  rule,
+  select,
+}: {
+  init: Data;
+  page: Page;
+  rule: string;
+  select: (s: string) => void;
+}) {
+  const [id, set] = useState<string>(init.runs[0].id),
+    [other, compare] = useState("");
+  const r = useData<Report>("run", { id }),
+    second = useData<Report>(other ? "run" : "", { id: other });
+  if (!r) return <p>Loading comparison…</p>;
+  if (page === "Quant Lab") return <Lab r={r} rule={rule} select={select} />;
+  if (page === "Calendar")
+    return (
+      <Calendar
+        key={id}
+        r={r}
+        rule={rule}
+        select={select}
+        runs={init.runs}
+        changeRun={set}
+      />
+    );
+  return (
+    <>
+      {page === "History" && (
+        <>
+          <div className="fields">
+            <label>
+              Saved comparison
+              <select
+                value={id}
+                onChange={(e) => {
+                  set(e.target.value);
+                  compare("");
+                }}
+              >
+                {init.runs.map((x: Data) => (
+                  <option key={x.id} value={x.id}>
+                    {label(x)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Compare with
+              <select value={other} onChange={(e) => compare(e.target.value)}>
+                <option value="">Single run</option>
+                {init.runs
+                  .filter((x: Data) => x.id !== id)
+                  .map((x: Data) => (
+                    <option key={x.id} value={x.id}>
+                      {label(x)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+          {second && (
+            <div className="fields">
+              {[r, second].map((x) => (
+                <section key={x.id} className="pad">
+                  <h3>
+                    {x.meta.universe} · {x.meta.risk_profile}
+                  </h3>
+                  <p>
+                    {x.meta.start} — {x.meta.end} ·{" "}
+                    {money(x.meta.plan.starting_cash)}
+                  </p>
+                  <Table
+                    data={x.summary.map((y) => ({
+                      rule: y.rule,
+                      net: pct(y.return_pct),
+                      drop: pct(y.drawdown_pct),
+                      Sharpe: y.sharpe,
+                    }))}
+                  />
+                </section>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <Market
+        r={r}
+        rule={rule}
+        select={select}
+        strategies={page === "Strategies"}
+      />
+    </>
+  );
+}
+class Boundary extends React.Component<
+  { children: React.ReactNode },
+  { error: string }
+> {
+  state = { error: "" };
+  static getDerivedStateFromError(e: Error) {
+    return { error: e.message };
+  }
+  render() {
+    return this.state.error ? (
+      <div role="alert" className="error">
+        {this.state.error}{" "}
+        <button onClick={() => location.reload()}>Reload</button>
+      </div>
+    ) : (
+      this.props.children
+    );
+  }
+}
+function App() {
+  const [init, set] = useState<Data>(),
+    [prefs, save] = useState<Options>(),
+    [page, go] = useState<Page>("Overview"),
+    [rule, select] = useState("Crossover"),
+    [collapsed, toggle] = useState(false),
+    [error, fail] = useState("");
+  async function reload() {
+    set(await api("init"));
+  }
+  useEffect(() => {
+    reload().catch((e) => fail(e.message));
+  }, []);
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const result = await api("cache");
+        if (result.cache.refreshed !== init?.cache.refreshed) await reload();
+        else set((current) => current && { ...current, update: result.update });
+      } catch {
+        /* Keep the last successful snapshot during interruptions. */
+      }
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [init?.cache.refreshed]);
+  if (!init) return <p>{error || "Opening research workspace…"}</p>;
+  const setup = page in descriptions;
+  return (
+    <div className={collapsed ? "shell narrow" : "shell"}>
+      <aside>
+        <div className="brand">
+          <div>
+            <ChartNoAxesCombined />
+          </div>
+          <b>Trading Research</b>
+        </div>
+        <nav>
+          {Object.entries(pages).map(([k, Icon], i) => (
+            <React.Fragment key={k}>
+              {[0, 5, 8].includes(i) && (
+                <small>
+                  {i === 0 ? "Analysis" : i === 5 ? "Research" : "Tools"}
+                </small>
+              )}
+              <button
+                title={k}
+                aria-current={page === k ? "page" : undefined}
+                onClick={() => {
+                  go(k as Page);
+                  window.scrollTo(0, 0);
+                  if (window.innerWidth <= 1230) toggle(false);
+                }}
+              >
+                <Icon />
+                <span>{k}</span>
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
+        <footer>
+          <ShieldCheck />
+          <span>
+            Local simulation
+            <br />
+            <small>Order routing off</small>
+          </span>
+        </footer>
+      </aside>
+      <main>
+        <header>
+          <button
+            aria-label="Toggle navigation"
+            onClick={() => toggle(!collapsed)}
+          >
+            <PanelLeft />
+          </button>
+          <h1>{page}</h1>
+          <i />
+          <small>
+            <Database />
+            {init.cache.end ? "SIP through " + init.cache.end : "No SIP cache"}
+            {init.update?.state && init.update.state !== "Updated" && (
+              <span className="Warning">{init.update.state}</span>
+            )}
+          </small>
+          <span className="sim">Simulation only</span>
+          <button
+            className="primary"
+            onClick={() =>
+              go(page === "Backtesting" ? "Overview" : "Backtesting")
+            }
+          >
+            {page === "Backtesting" ? <ArrowRight /> : <Plus />}
+            {page === "Backtesting" ? "Overview" : "New backtest"}
+          </button>
+        </header>
+        <article>
+          <Boundary key={page}>
+            {page === "Market" ? (
+              <MarketChart init={init} />
+            ) : setup ? (
+              <Setup
+                page={page}
+                init={init}
+                settings={prefs || (init as Options)}
+                save={save}
+                reload={reload}
+                go={go}
+              />
+            ) : page === "Archived study" && !init.archive ? (
+              <section className="pad">
+                <h2>No Alpaca archive yet</h2>
+                <p>
+                  Refresh Alpaca data under Backtesting, then run python -m
+                  trading_research.backtest.audit_run in the project
+                  environment.
+                </p>
+              </section>
+            ) : page !== "Archived study" && !init.runs.length ? (
+              <section className="pad">
+                <h2>{page} needs daily returns</h2>
+                <p>
+                  Run a daily comparison to explore daily results and trading
+                  activity.
+                </p>
+                <button className="primary" onClick={() => go("Backtesting")}>
+                  Open backtesting
+                </button>
+              </section>
+            ) : page === "Archived study" ? (
+              <Archived rule={rule} select={select} />
+            ) : (
+              <Saved page={page} init={init} rule={rule} select={select} />
+            )}
+          </Boundary>
+          <div className="credit">
+            <a
+              href="https://www.tradingview.com/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              TradingView Lightweight Charts™
+            </a>{" "}
+            · Copyright © 2026 TradingView, Inc. ·{" "}
+            <a href="/licenses.txt">Licenses</a>
+          </div>
+        </article>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

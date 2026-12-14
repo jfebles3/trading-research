@@ -11,10 +11,28 @@ from streamlit.testing.v1 import AppTest
 
 from trading_research import config
 from trading_research.backtest import study
+from trading_research.dashboard import terminal
 from trading_research.strategies import daily
 
 
 class StudyTests(unittest.TestCase):
+    def test_chart_preserves_series_colors_and_compares_matching_dates(self):
+        for names in (["Crossover", "SPY", "Equal basket"], ["Breakout", "Equal basket", "SPY"],
+                      ["SPY"], list(terminal.SERIES)):
+            lines, cursor = terminal.balance_spec(names)["layer"]
+            scale = lines["encoding"]["color"]["scale"]
+            self.assertEqual(dict(zip(scale["domain"], scale["range"])),
+                             {name: terminal.SERIES[name] for name in names})
+            self.assertEqual(cursor["params"][0]["select"]["fields"], ["Session"])
+            self.assertEqual([item["field"] for item in cursor["encoding"]["tooltip"]],
+                             ["Date", *names, "Drawdown"])
+
+    def test_terminal_drawdown_respects_starting_cash_and_prior_peaks(self):
+        equity = pd.Series([90., 120., 96., 108.])
+        declines = terminal.drawdown(equity, 100., 4).round(2)
+        self.assertEqual(declines.tolist(), [-10., 0., -20., -10.])
+        self.assertEqual(terminal.drawdown(equity, 100., 2).round(2).tolist(), [-20., -10.])
+
     def setUp(self):
         self.cfg = config.load()
         self.plan = study.study_plan(self.cfg, "moderate")
@@ -78,9 +96,9 @@ class StudyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch("trading_research.data.DATA", Path(tmp)):
             app = AppTest.from_file(str(config.ROOT / "dashboard.py"), default_timeout=20).run()
             self.assertFalse(app.exception or app.error)
+            app.sidebar.radio[0].set_value("Backtesting").run()
             self.assertTrue(app.button[0].disabled)
             app.sidebar.radio[0].set_value("Archived study").run()
             self.assertFalse(app.exception or app.error)
-            self.assertTrue(app.dataframe)
-            app.radio[0].set_value("5 minutes").run()
-            self.assertFalse(app.exception or app.error)
+            self.assertFalse(app.dataframe)
+            self.assertIn("No Alpaca archive", app.info[0].value)
