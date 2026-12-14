@@ -11,11 +11,11 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-import agent
-import broker
-import config
-import guardrails
-import indicators
+from trading_research.ai import agent
+from trading_research.paper import broker
+from trading_research import config
+from trading_research.paper import guardrails
+from trading_research.strategies import indicators
 
 ACCOUNT = {"equity": 100_000.0, "last_equity": 100_000.0, "cash": 50_000.0, "buying_power": 50_000.0}
 
@@ -356,7 +356,7 @@ class LoopTests(unittest.TestCase):
         ])
         log = Path(tempfile.mkdtemp()) / "log.jsonl"
         broker = FakeBroker()
-        summary = agent.run(agent.Session(broker, log_path=log), client)
+        summary = agent.run(agent.Session(broker, dry_run=False, log_path=log), client)
 
         self.assertEqual(summary, "Bought 10 AAPL.")
         self.assertEqual(broker.submitted, [("AAPL", "buy", 10)])

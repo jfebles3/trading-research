@@ -1,6 +1,6 @@
-"""Opens the trading terminal in its own window, like a desktop app: no browser, tabs or address bar.
+"""Opens the research dashboard in its own window, like a desktop app: no browser, tabs or address bar.
 
-start.bat runs this. It starts the terminal (Streamlit) in the background on this PC only, shows it in a
+start.bat runs this. It starts the dashboard (Streamlit) in the background on this PC only, shows it in a
 window drawn by Microsoft Edge WebView2 (built into Windows 10 and 11), and stops it when you close the window.
 """
 import socket
@@ -13,7 +13,7 @@ from pathlib import Path
 import webview
 
 ROOT = Path(__file__).parent
-TITLE = "Paper Trading Terminal"
+TITLE = "Trading Research"
 
 
 def free_port():
@@ -23,7 +23,7 @@ def free_port():
 
 
 def wait_until_ready(url, server, timeout=90):
-    """True once the terminal answers, False if it stopped or took too long."""
+    """True once the dashboard answers, False if it stopped or took too long."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and server.poll() is None:
         try:
@@ -38,21 +38,21 @@ def wait_until_ready(url, server, timeout=90):
 def main():
     port = free_port()
     url = f"http://127.0.0.1:{port}"
-    log = open(ROOT / "logs" / "terminal.log", "w", encoding="utf-8")  # the server's output, for when it won't start
+    log = open(ROOT / "logs" / "dashboard.log", "w", encoding="utf-8")  # the server's output, for when it won't start
     server = subprocess.Popen(
-        [sys.executable, "-m", "streamlit", "run", str(ROOT / "terminal.py"), "--server.headless", "true",
+        [sys.executable, "-m", "streamlit", "run", str(ROOT / "dashboard.py"), "--server.headless", "true",
          "--server.address", "127.0.0.1", "--server.port", str(port)],
         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         if wait_until_ready(url, server):
             webview.create_window(TITLE, url, width=1440, height=920, min_size=(1000, 700))
         else:
-            webview.create_window(TITLE, html="<body style='font-family:sans-serif;padding:2em'><h2>The terminal "
-                                  "didn't start.</h2><p>Details are in <code>logs\\terminal.log</code>. Close this "
+            webview.create_window(TITLE, html="<body style='font-family:sans-serif;padding:2em'><h2>The dashboard "
+                                  "didn't start.</h2><p>Details are in <code>logs\\dashboard.log</code>. Close this "
                                   "window and double-click start.bat again.</p></body>", width=640, height=300)
         if sys.platform == "win32":  # group under our own taskbar icon, not Python's
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PaperTradingTerminal")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TradingResearch")
         webview.start(icon=str(ROOT / "assets" / "icon.ico"))
     finally:
         server.terminate()

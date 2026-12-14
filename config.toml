@@ -1,6 +1,4 @@
-# Limits checked in code before any order (the agent's or yours) reaches Alpaca.
-# Edit and save; the next run of the agent or the terminal picks them up.
-
+# Daily replay and paper order limits. Fractions use 0.10 for 10%.
 [limits]
 # Only these symbols can be traded.
 watchlist = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "SPY", "QQQ"]
@@ -8,16 +6,29 @@ watchlist = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "SPY", "QQQ"]
 # Any one symbol at most this share of equity (0.10 = 10%).
 max_position_pct = 0.10
 
-# The agent places at most this many orders per run.
+# Maximum fills per simulated session.
 max_orders_per_run = 3
 
 # No new buys once equity is down this much from yesterday's close (0.02 = 2%).
 daily_loss_limit_pct = 0.02
 
-[coach]
-# Claude Code default. Set AI_BASE_URL and AI_MODEL in .env for another chat endpoint.
-# "haiku" is fastest and uses the least of your plan; "sonnet" or "opus" give deeper answers.
-model = "haiku"
+[study]
+starting_cash = 5000
+bps = 5
+delay = 1
+fast = 50
+slow = 200
+breakout = 55
+exit_days = 20
+relative_period = 20
+gap_reserve = 0.01
+default_risk = "moderate"
+sector_etfs = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY"]
 
-# Most coach answers per hour. Protects your plan's usage limits from a loop or a stuck button.
-calls_per_hour = 30
+# Drawdown from peak equity, including initial capital.
+[drawdown]
+conservative = { warn = 0.05, pause = 0.10 }
+moderate = { warn = 0.10, pause = 0.15 }
+aggressive = { warn = 0.15, pause = 0.25 }
+experimental = { warn = 0.20, pause = 0.35 }
+combined = { warn = 0.05, pause = 0.10 }

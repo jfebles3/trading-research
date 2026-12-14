@@ -1,68 +1,63 @@
-# Paper Trading Terminal
+﻿# Trading Research
 
-Learn to trade stocks with **fake money**. You get real market charts, plain-English explanations of every line on them, and an AI coach that compares its read of the chart with yours. Nothing here can touch real money.
+Personal Python project for comparing systematic trading strategies on the same data and budget. The current app runs local simulations. It needs no brokerage login, AI subscription or API key.
 
-It opens in its own window on your Windows PC, like any other app.
+## Start on Windows
 
-## Start here (Windows, no coding needed)
+Install Python 3.11 or later and double-click [start.bat](start.bat). The first run creates a virtual environment, installs dependencies and opens a desktop dashboard. Close the window to stop the server.
 
-It takes about 15 minutes the first time.
-
-1. **Download it.** At the top of this page, click the green **Code** button, then **Download ZIP**. Open the ZIP and drag the `paper-trading-agent-main` folder to your **Documents** folder.
-2. **Install Python** (free) from [python.org/downloads](https://www.python.org/downloads/). On the installer's first screen, tick **Add python.exe to PATH**, then click **Install Now**.
-3. **Start the terminal.** In the folder, double-click **`start.bat`**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. The first start installs what it needs (a minute or two), then the terminal opens in its own window and a **Paper Trading Terminal** shortcut appears on your desktop.
-4. **Connect a paper account.** The terminal walks you through it: make a free account at [Alpaca](https://app.alpaca.markets/signup) (no bank details or deposit for paper trading), generate API keys, and paste them in. You get $100,000 of fake money. Your keys stay on your PC.
-5. **Optional: turn on the AI coach.** It needs a Claude Pro or Max plan and the free Claude Code program. The terminal shows the steps under **Setup** in the sidebar. Everything else works without it.
-
-After that, just double-click the desktop shortcut. Close the window to stop it.
-
-Don't want to connect an account yet? Click **Open strategy lab** in the sidebar of the welcome screen to see how simple strategies would have done with $5,000 in the past.
-
-### Your first session
-
-1. Pick a stock on the **Trade** tab and read the score box above the chart. Open **What do these lines mean?** under the chart.
-2. Make **your call**: buy, sell or wait, and write why in one line.
-3. Press **Compare with the AI**. The AI makes its own call without seeing yours, then **Critique my reasoning** checks whether what you wrote is true on the chart.
-4. If you want to try it, **Fill the order ticket**, check the numbers, and place a small trade with a stop-loss. Nothing is sent until you press **Place order**.
-5. Look at the **Journal** tab over the next days. Press **Sync paper fills** to see what actually filled.
-
-If an order ever shows as "unknown" (for example your internet dropped while sending), don't send it again. Wait two minutes and press **Sync paper fills**: the terminal asks Alpaca what happened and unblocks trading on its own.
-
-## Other AI options (advanced)
-
-- **Any chat**. In Trade, expand **Use any chat**, copy the prompt to a provider you trust and paste the JSON reply. This shares chart facts and shares held. The program validates prices and sizing separately.
-- **Claude Code**. Without AI_BASE_URL the coach invokes the installed Claude CLI. Authenticate once with `claude auth login`. Choose the model and hourly call cap in config.toml.
-- **Hosted or local chat**. Edit .env alongside start.bat, using .env.example for field names. Set AI_BASE_URL to a trusted HTTPS API base including the version path, AI_MODEL to a supported model and AI_API_KEY if needed. A local [Ollama server](https://docs.ollama.com/api/openai-compatibility) can use `http://localhost:11434/v1`. The coach needs JSON replies. The optional agent requires Chat Completions function calling. Provider features vary.
-- **Financial Modeling Prep**. Set FMP_API_KEY for the optional **Look up company** button under a chart. It sends the symbol to FMP and requests a current profile. Check your [plan and licensing](https://site.financialmodelingprep.com/pricing-plans). Skip this for price-based testing.
-
-Restart after editing keys. Automated coaching sends selected chart, trade or journal details to the configured service. The agent can also send portfolio data and news. Remote model calls can incur charges even during simulations. Never paste keys into a chat, share .env or expose the terminal to a network.
-
-## Developer commands
-
-Run from the project folder with its virtual environment active.
+For a browser window instead, run these commands from the project root.
 
 ```powershell
-python -m unittest -q
-python -m streamlit run terminal.py --server.address 127.0.0.1
-python agent.py --dry-run
-python agent.py --provider compatible --dry-run
-python audit_run.py --fetch
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run dashboard.py --server.address 127.0.0.1
 ```
 
-The command-line agent simulates by default. Only the explicit `--submit-paper` option allows it to submit paper orders. The Anthropic option uses its own API credentials and supports ANTHROPIC_MODEL. Neither command runs a fixed lab strategy. Models choose whether to use the tools. There is no live endpoint switch.
+## Run a comparison
 
-The audit command requests missing public snapshots into logs/history and builds logs/results.json plus CSV ledgers. Historical intraday availability expires. Use the retained local snapshots for the exact study. The lab displays the archived evidence.json and keeps your uploaded simulations separate.
+1. Open **Archived study** to explore the original results without downloading prices.
+2. In **Daily comparison**, choose the original watchlist or the separate sector ETF group and a risk profile.
+3. Upload a daily CSV you have permission to use, or select saved local snapshots when available. Each group needs all the symbols listed, including SPY. Extra symbols are ignored.
+4. Select **Compare strategies**. Each rule starts with its own balance. The chart includes SPY, an equal starting basket and cash. Check the order log for skipped trades.
+5. Reopen a comparison under **Saved runs**. Changes to settings apply only to subsequent runs.
 
-## Limits
+### Daily CSV
 
-Edit config.toml and restart to change limits. The defaults are eight watchlist symbols, whole shares, long only, 10% of equity per symbol at order checks, a daily 2% buy cutoff, and three orders per agent run. Manual orders are checked individually. Resting orders can still fill later. Quotes, gaps, existing positions and protection that expires can change actual exposure.
+```csv
+date,symbol,open,high,low,close,volume
+2024-01-02,SPY,470,473,469,472,1000000
+```
 
-## How this was built
+Use split-adjusted prices, one row per symbol per session and a common calendar. The default rules require at least 202 sessions including warm-up. Optional columns are `dividend` (cash per adjusted share) and `lot` (adjusted units per historical share). Defaults are zero and one respectively. Keep the source data locally for reproducibility.
 
-I built this with Claude Code, an AI coding agent. I picked the idea and the safety rules. The agent wrote most of the code, and I reviewed it and ran the tests.
+**Intraday CSV** retains the exploratory opening-range replay. Supply five-minute bar start times in New York time from 09:30 through 11:00 inclusive. It is separate from daily comparisons and does not apply daily drawdown profiles.
 
-The design is the same one I use at work for an AI-assisted check on pull requests: put the rules in plain code that's easy to test, and only let the AI make decisions inside those rules. The tests caught a real bug during the build: the broker's order status was overwriting the agent's own "submitted" status in the log.
+## Configuration
 
-## Disclaimer
+Edit [config.toml](config.toml) and rerun the study. Default daily settings include $5,000 per strategy, 5 basis points per fill, whole shares, a 10% entry cap per symbol and three fills per session. The rules are long-only. SPY serves as a benchmark.
 
-For learning only. It trades fake money, and nothing it outputs is investment advice.
+The daily loss check blocks new entries when the opening value falls 2% from the previous close. Drawdown profiles compare opening and closing values with peak closing equity including the starting balance. A pause blocks new entries for the remainder of that replay. Exit signals still run. These checks cannot guarantee a maximum loss.
+
+Each comparison saves settings, data and engine fingerprints, equity curves, metrics and an order log under `logs/runs/`. Keep account details, private data and local results out of Git. No automatic data downloader is included.
+
+## Code layout
+
+| Path | Responsibility |
+| --- | --- |
+| [dashboard.py](dashboard.py) and [app.py](app.py) | Streamlit entry point and desktop launcher |
+| [trading_research/data.py](trading_research/data.py) | Local historical snapshot reader |
+| [strategies](trading_research/strategies/) | Daily rules and indicators |
+| [backtest](trading_research/backtest/) | Simulation, comparison, metrics and run storage |
+| [dashboard](trading_research/dashboard/) | Report presentation and archive viewer |
+| [paper](trading_research/paper/) | Isolated Alpaca paper adapter, limits and order reconciliation |
+| [ai](trading_research/ai/) | Experimental model adapters, disconnected from the app |
+| [tests](tests/) | Offline tests with simulated brokers and models |
+
+Run `python -m unittest -q` in the project environment. To reproduce the [original audit](docs/archive/AUDIT.md) with the original snapshots already in `logs/history/`, run `python -m trading_research.backtest.audit_run`. Results go to `logs/audit/`. The archived plan stays fixed when current settings change.
+
+## Scope
+
+The dashboard does not submit orders. The old coaching interface, manual tickets and standalone submission command have been retired. The paper and AI modules remain available for development. See the [research plan](docs/roadmap.md) for the next stages.
+
+Historical results are exploratory. The current watchlist was selected with hindsight, opening prices approximate fills, and changing the rules after seeing results introduces selection bias.

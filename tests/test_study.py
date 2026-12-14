@@ -1,0 +1,86 @@
+﻿"""Offline checks for the research workspace."""
+from dataclasses import replace
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+from trading_research import config
+from trading_research.backtest import study
+from trading_research.strategies import daily
+
+
+class StudyTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = config.load()
+        self.plan = study.study_plan(self.cfg, "moderate")
+        self.symbols = ["AAPL", "MSFT", "SPY"]
+        self.dates = pd.bdate_range("2020-01-01", periods=210)
+        self.raw = pd.DataFrame([
+            dict(date=date, symbol=s, open=100., high=110., low=80., close=100., volume=500)
+            for date in self.dates for s in self.symbols])
+
+    def test_settings_applied(self):
+        self.cfg["study"].update(starting_cash=7200, relative_period=12, bps=2.5)
+        self.cfg["drawdown"]["moderate"].update(pause=.17)
+        p = study.study_plan(self.cfg, "moderate")
+        self.assertEqual((p.starting_cash, p.relative_period, p.bps, p.pause), (7200, 12, 2.5, .17))
+
+    def test_invalid_limits(self):
+        for args in [dict(warn=.2, pause=.1), dict(pause=None), dict(gap_reserve=-1),
+                     dict(relative_period=0), dict(starting_cash=float("inf"))]:
+            with self.assertRaises(ValueError):
+                replace(self.plan, **args)
+
+    def test_missing_symbol(self):
+        with self.assertRaisesRegex(ValueError, "Missing symbols"):
+            study.compare(self.raw, self.plan, self.symbols + ["QQQ"])
+
+    def test_matched_runs_and_snapshot(self):
+        result = study.compare(self.raw, self.plan, self.symbols)
+        settings, summary, equity, _ = result
+        self.assertEqual(list(equity), [*daily.RULES, "SPY", "Equal basket", "Cash"])
+        self.assertEqual(len(summary), len(equity.columns))
+        self.assertTrue((equity.Cash == self.plan.starting_cash).all())
+        with TemporaryDirectory() as tmp:
+            first = study.save_run(result, Path(tmp))
+            second = study.save_run(result, Path(tmp))
+            self.assertNotEqual(first, second)
+            saved = json.loads((first / "settings.json").read_text())
+            self.assertEqual(saved["plan"], settings["plan"])
+            self.assertEqual(saved["data_sha256"], settings["data_sha256"])
+            self.assertTrue((first / "orders.csv").exists())
+
+    def test_pause_blocks_new_entries_and_preserves_exits(self):
+        plan = replace(self.plan, warn=.002, pause=.005)
+        raw = self.raw
+        raw.loc[(raw.symbol == "AAPL") & (raw.date == self.dates[201]), "close"] = 90.
+
+        def masks(close, plan, rule):
+            entries = close.drop(columns="SPY").astype(bool) & False
+            exits = entries.copy()
+            entries.loc[self.dates[200], "AAPL"] = True
+            entries.loc[self.dates[202], "MSFT"] = True
+            exits.loc[self.dates[202], "AAPL"] = True
+            return entries, exits
+
+        with patch("trading_research.backtest.research.signals", masks):
+            _, summary, _, orders = study.compare(raw, plan, self.symbols)
+        self.assertTrue(summary.iloc[0].paused)
+        self.assertEqual(orders.status.tolist()[:3], ["filled", "filled", "drawdown pause"])
+        self.assertEqual(orders.side.tolist()[:3], ["buy", "sell", "buy"])
+
+    def test_dashboard_without_private_data(self):
+        with TemporaryDirectory() as tmp, patch("trading_research.data.DATA", Path(tmp)):
+            app = AppTest.from_file(str(config.ROOT / "dashboard.py"), default_timeout=20).run()
+            self.assertFalse(app.exception or app.error)
+            self.assertTrue(app.button[0].disabled)
+            app.sidebar.radio[0].set_value("Archived study").run()
+            self.assertFalse(app.exception or app.error)
+            self.assertTrue(app.dataframe)
+            app.radio[0].set_value("5 minutes").run()
+            self.assertFalse(app.exception or app.error)

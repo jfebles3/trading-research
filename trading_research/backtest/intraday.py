@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from research import Plan, metrics, validate
+from trading_research.backtest.research import Plan, metrics, validate
 
 
 def prepare(raw):

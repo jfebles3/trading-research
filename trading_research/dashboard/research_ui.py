@@ -1,12 +1,10 @@
 """Read-only evidence and local CSV replay. Accessible without a brokerage account."""
 import json
-from pathlib import Path
+from trading_research.config import ROOT
 
 import pandas as pd
 import streamlit as st
 
-import intraday
-import research
 
 LABELS = {"rule": "Strategy", "return_pct": "Net %", "drawdown_pct": "Worst drop %",
           "completed": "Closed trades", "sharpe": "Sharpe", "test": "Scenario",
@@ -31,15 +29,13 @@ def headline(row, cash):
     a.metric("End balance", f"\u0024{cash * (1 + net / 100):,.2f}", f"{net:+.3f}%")
     b.metric("Worst drop", f"{row['drawdown_pct']:.2f}%")
     c.metric("Closed trades", row["completed"])
-    if row["drawdown_pct"] <= -10:
-        st.warning("Review needed. This strategy fell at least 10% from a previous high.")
 
 
 def render():
-    path = Path(__file__).with_name("evidence.json")
+    path = ROOT / "docs/archive/evidence.json"
     report = json.loads(path.read_text(encoding="utf8"))
     cash = report["plan"]["starting_cash"]
-    st.title("Strategy lab")
+    st.header("Archived study")
     st.caption("HISTORICAL SIMULATION   /   $5,000 START   /   NO ORDERS")
     mode = st.radio("Time horizon", ["Daily", "5 minutes", "15 minutes"], horizontal=True)
     if mode == "Daily":
@@ -91,39 +87,4 @@ def render():
                    "exposure. Holding cash returned 0%. The input includes 39 bars reporting zero volume.")
     st.caption("Today's watchlist favors technology stocks. Picking past winners can inflate results. "
                "The tests use whole shares, a 10% entry cap and 0.05% per fill. Actual fills can differ.")
-    with st.expander("Run your own CSV"):
-        replay_file(mode)
     st.download_button("Download full study", path.read_bytes(), "evidence.json", "application/json")
-
-
-def replay_file(mode):
-    st.write("Include SPY and at least one other symbol on a shared calendar. "
-             "Use split-adjusted prices and one row per symbol per bar.")
-    st.code("date,symbol,open,high,low,close,volume", language=None)
-    daily = mode == "Daily"
-    if daily:
-        st.caption("Use YYYY-MM-DD. First 201 sessions warm up the indicators. Optional dividend is cash per "
-                   "adjusted share. Optional lot is the adjusted units per historical share. Defaults are 0 and 1.")
-        rule = st.selectbox("Rule to test", list(RULES))
-    else:
-        st.caption("Use YYYY-MM-DD HH:MM in New York time. Include every 5-minute start from 09:30 through 11:00.")
-    cash = st.number_input("Starting dollars", 100, 10000000, 5000, step=100)
-    fee = st.number_input("Cost per $10,000 traded", 0, 500, 5)
-    uploaded = st.file_uploader("Select a local CSV", type="csv", max_upload_size=20)
-    if uploaded and st.button("Run simulation"):
-        try:
-            raw = pd.read_csv(uploaded)
-            plan = research.Plan(starting_cash=cash, bps=fee)
-            if daily:
-                data = research.validate(raw)
-                start = data.date.drop_duplicates().iloc[plan.slow + plan.delay]
-                row, curve, trades = research.replay(data, rule, start, plan)
-            else:
-                row, curve, trades = intraday.morning(intraday.prepare(raw), int(mode.split()[0]), plan)
-        except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
-            st.error(f"Check the dates, prices and available history. {exc}")
-            return
-        headline(row, cash)
-        st.line_chart(curve[["equity", "spy"]])
-        st.download_button("Save simulated trades", trades.to_csv(index=False), "trades.csv", "text/csv",
-                           on_click="ignore")

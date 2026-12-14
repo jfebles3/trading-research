@@ -1,22 +1,14 @@
-"""Paper-trading agent: an optional model researches the watchlist and proposes trades.
-guardrails.py decides whether each trade actually goes through.
-
-Usage: python agent.py [--provider compatible] [--submit-paper]
-"""
+"""Experimental model adapters. No standalone order submission command."""
 import os
-import providers
-import argparse
+from trading_research.ai import providers
 import json
-import sys
 from datetime import datetime
-from pathlib import Path
 
-import execution
-import guardrails
-from config import load_dotenv
+from trading_research.paper import execution
+from trading_research.paper import guardrails
+from trading_research.config import ROOT
 
 MODEL = "claude-opus-5-5"
-ROOT = Path(__file__).parent
 LOG_PATH = ROOT / "logs" / "decisions.jsonl"
 MAX_TURNS = 15
 
@@ -80,7 +72,7 @@ def log(event, path=LOG_PATH):
 class Session:
     """Runs the model's tool calls against the broker and keeps count of orders."""
 
-    def __init__(self, broker, dry_run=False, log_path=LOG_PATH):
+    def __init__(self, broker, dry_run=True, log_path=LOG_PATH):
         self.broker, self.dry_run, self.log_path = broker, dry_run, log_path
         self.orders = []
         self.reserved = []
@@ -95,7 +87,7 @@ class Session:
             if args["symbol"].upper() not in guardrails.WATCHLIST:
                 raise ValueError("Outside watchlist")
         if name == "get_daily_signal":
-            from indicators import daily_snapshot
+            from trading_research.strategies.indicators import daily_snapshot
             return daily_snapshot(self.broker.bars(args["symbol"].upper(), 302))
         if name == "get_price_history":
             return self.broker.bars(args["symbol"].upper(), max(1, min(args["days"], 60)))
@@ -185,36 +177,3 @@ def run_compatible(session):
                 return "Order processing stopped. " + execution.UNCERTAIN
             messages.append({"role": "tool", "tool_call_id": cid, "content": json.dumps(out, allow_nan=False)})
     return f"Stopped after {MAX_TURNS} turns without finishing."
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--provider", choices=("anthropic", "compatible"), default="anthropic")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--dry-run", action="store_true", help="simulate only (default)")
-    group.add_argument("--submit-paper", action="store_true", help="permit Alpaca paper submissions")
-    args = parser.parse_args()
-
-    load_dotenv()
-    args.dry_run = not args.submit_paper
-    from broker import AlpacaPaper
-
-    try:
-        broker = AlpacaPaper()
-        before = broker.account()["equity"]
-    except (RuntimeError, OSError) as e:  # missing/wrong keys or no connection: say so, no traceback
-        sys.exit(f"Can't reach Alpaca: {e}")
-    session = Session(broker, dry_run=args.dry_run)
-    print(f"Equity: ${before:,.2f}" + ("  (dry run)" if args.dry_run else ""))
-    if args.provider == "compatible":
-        summary = run_compatible(session)
-    else:
-        import anthropic
-        summary = run(session, anthropic.Anthropic())
-    print("\n" + summary)
-    log({"type": "summary", "provider": args.provider, "equity": before, "orders": len(session.orders),
-         "dry_run": args.dry_run, "summary": summary})
-
-
-if __name__ == "__main__":
-    main()

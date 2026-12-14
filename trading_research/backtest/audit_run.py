@@ -2,72 +2,35 @@
 import argparse
 import hashlib
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
-import urllib.request
+from trading_research.config import ROOT
+from trading_research.data import DATA, source
 
 import pandas as pd
 
-import intraday
-from research import Plan, RULES, metrics, replay, validate
+from trading_research.backtest import intraday
+from trading_research.backtest.research import Plan, RULES, metrics, replay, validate
 
 UNIVERSE = ("AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "QQQ", "SPY")
 SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "SPY")
-ROOT = Path(__file__).parent
-DATA = ROOT / "logs" / "history"
-DAILY = "interval=1d&period1=1262304000&period2=1796083200&events=div%2Csplits"
-FIVE = "interval=5m&period1=1791936000&period2=1797033600&includePrePost=false"
 
-
-def fetch(folder):
-    folder.mkdir(parents=True, exist_ok=True)
-    for symbol in sorted(set(UNIVERSE + SECTORS)):
-        for suffix, params in [("history", DAILY), ("bars", FIVE)]:
-            if symbol not in UNIVERSE and suffix == "bars":
-                continue
-            dest = folder / f"{symbol}-{suffix}.json"
-            if dest.exists():
-                continue
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?{params}"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=30) as response:
-                payload = response.read()
-            json.loads(payload)["chart"]["result"][0]
-            dest.write_bytes(payload)
-
-
-def source(folder, suffix, universe=UNIVERSE):
-    frames = []
-    for symbol in universe:
-        doc = json.loads((folder / f"{symbol}-{suffix}.json").read_bytes())["chart"]["result"][0]
-        if doc["meta"]["symbol"] != symbol:
-            raise ValueError("Unexpected instrument")
-        stamps = pd.to_datetime(doc["timestamp"], utc=True, unit="s").tz_convert("America/New_York").tz_localize(None)
-        df = pd.DataFrame(doc["indicators"]["quote"][0])
-        df["symbol"] = symbol
-        df["date"] = stamps
-        if suffix == "history":
-            df["date"] = stamps.normalize()
-            splits = doc.get("events", {}).get("splits", {}).values()
-            df["lot"] = 1.
-            for event in splits:
-                ex = pd.Timestamp(event["date"], unit="s", tz="UTC").tz_convert("America/New_York")
-                df.loc[df.date < ex.tz_localize(None).normalize(), "lot"] *= event["numerator"] / event["denominator"]
-            events = doc.get("events", {}).get("dividends", {}).values()
-            dividends = {pd.Timestamp(e["date"], unit="s", tz="UTC").tz_convert("America/New_York").date():
-                         e["amount"] for e in events}
-            df["dividend"] = [dividends.get(d, 0.) for d in stamps.date]
-            df = df[df.date >= "2012-05-18"]
-        frames.append(df)
-    return pd.concat(frames, ignore_index=True)
 
 
 def build(folder, output):
-    data = validate(source(folder, "history"))
-    sectors = validate(source(folder, "history", SECTORS))
-    micro = intraday.prepare(source(folder, "bars"))
-    plan = Plan()
-    out = {"plan": asdict(plan), "universe": UNIVERSE, "daily": [], "intraday": [], "stress": [], "years": [],
+    def historical(symbols):
+        frame = source(folder, "history", symbols)
+        return validate(frame[frame.date >= "2012-05-18"])
+
+    data = historical(UNIVERSE)
+    sectors = historical(SECTORS)
+    micro = intraday.prepare(source(folder, "bars", UNIVERSE))
+    folder = output.parent / "ledgers"
+    folder.mkdir(parents=True, exist_ok=True)
+    # Keep the legacy report schema and settings independent of active user settings.
+    settings = json.loads((ROOT / "docs/archive/evidence.json").read_bytes())["plan"]
+    plan = Plan(**settings)
+    out = {"plan": settings, "universe": UNIVERSE, "daily": [], "intraday": [], "stress": [], "years": [],
            "dates": {}, "hash": {}, "curves": {}, "correlations": {}}
     out["sector_universe"] = SECTORS
     out["sectors"] = []
@@ -131,11 +94,8 @@ def build(folder, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, default=DATA)
-    parser.add_argument("--output", type=Path, default=ROOT / "logs" / "results.json")
-    parser.add_argument("--fetch", action="store_true", help="Download missing public files, subject to availability")
+    parser.add_argument("--output", type=Path, default=ROOT / "logs" / "audit" / "results.json")
     args = parser.parse_args()
-    if args.fetch:
-        fetch(args.folder)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     report = build(args.folder, args.output)
     for section in ("sectors", "daily", "intraday", "stress"):
