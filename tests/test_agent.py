@@ -311,6 +311,8 @@ class SessionTests(unittest.TestCase):
         s = self.session(dry_run=True)
         self.assertEqual(s.propose_order(order())["status"], "dry_run")
         self.assertEqual(self.broker.submitted, [])
+        self.assertEqual(agent.Session(self.broker).log_path, agent.LOG_PATH.parent / "development" / agent.LOG_PATH.name)
+        self.assertEqual(agent.Session(self.broker, dry_run=False).log_path, agent.LOG_PATH)
 
     def test_order_limit_across_calls(self):
         s = self.session()

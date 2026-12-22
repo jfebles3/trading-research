@@ -34,13 +34,13 @@ def load(path=ROOT / "config.toml"):
         pairs = study.get("other_group", {}) if study else {}
         if pairs and not set(pairs) | set(pairs.values()) <= set(cfg["groups"]):
             raise ValueError("[study] other_group must name [groups] entries")
-        if "ai" in cfg and cfg["ai"].get("research_group", cfg["study"]["default_group"]) not in cfg["groups"]:
-            raise ValueError("[ai] research_group must name a [groups] entry")
+        if study and research_group(cfg) not in cfg["groups"]:
+            raise ValueError("[research] group must name a [groups] entry")
         if "strategies" in cfg:
-            from trading_research.ai.registry import approved
+            from trading_research.discovery.registry import approved
             added = approved()
             if set(added) & set(cfg["strategies"]):
-                raise ValueError("an AI-added strategy has the same name as one in [strategies]")
+                raise ValueError("an approved research strategy has the same name as one in [strategies]")
             cfg["strategies"].update(added)
             cfg["added"] = list(added)
     except KeyError as e:
@@ -48,6 +48,11 @@ def load(path=ROOT / "config.toml"):
     except ValueError as e:
         raise ValueError(f"{path.name}: {e}") from None
     return cfg
+
+
+def research_group(cfg):
+    legacy = cfg.get("ai", {}).get("research_group", cfg["study"]["default_group"])
+    return cfg.get("research", {}).get("group", legacy)
 
 
 def load_dotenv(path=ROOT / ".env"):

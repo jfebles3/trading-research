@@ -7,8 +7,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
+import pandas as pd
+
 from trading_research import config
 from trading_research.ai import research
+from trading_research.discovery import memory
 from trading_research.backtest import skeptic
 
 FORMULA = dict(buy="close > mean(close, days)", sell="close < mean(close, days)")
@@ -54,6 +57,87 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(research.candidates(), {})
         research.remove("Dip buyer")
         self.assertNotIn("Dip buyer", config.load()["strategies"])
+
+    def test_offline_memory_excludes_locked_copies_and_counts_missing_checks(self):
+        group = research.group(self.cfg)
+        failed = dict(check="Held-out years", passed=False)
+        row = dict(name="Old", group=group, verdict="Failed", checks=[failed], settings=[],
+                   spec=dict(type="breakout", entry=30, exit=10))
+        rows = [row, dict(row, group="Sector ETFs", checks=[]),
+                dict(row, name="Secret result", checks=[failed, dict(check="Locked years", passed=False)])]
+        with mock.patch.object(skeptic, "history", return_value=rows), mock.patch.object(memory, "_market", return_value=[]):
+            state = research.state(self.cfg)["memory"]
+            prompt = research.prompt(self.cfg)
+        self.assertEqual(state["current"]["attempts"], 1)
+        self.assertEqual(state["all"]["attempts"], 2)
+        self.assertEqual(state["all"]["checks"], [dict(check="Held-out years", failed=1, tested=1)])
+        self.assertEqual(state["all"]["families"][0]["held_tests"], 1)
+        self.assertIn(state["current"]["questions"][0]["question"], prompt)
+        self.assertNotIn("Secret result", prompt)
+        self.assertNotIn("Locked years", prompt)
+
+    def test_repeated_formula_outside_recent_log_needs_new_signal_or_hypothesis(self):
+        group = research.group(self.cfg)
+        old = dict(name="Original", spec=dict(type="formula", formula=FORMULA, days=5),
+                   group=group, verdict="Failed", checks=[], settings=[])
+        rows = [old] + [dict(old, name="Other", group="Sector ETFs")] * 31
+        renamed = {k: v.replace("days", "window") for k, v in FORMULA.items()}
+        def proposal(days, **extra):
+            return lambda *a: reply(type="formula", periods=dict(window=days), formula=renamed, **extra)
+        with mock.patch.object(skeptic, "history", return_value=rows):
+            with self.assertRaisesRegex(ValueError, "Already tested as Original"):
+                research.run(self.cfg, proposal(5))
+            with self.assertRaisesRegex(ValueError, "Same signal structure"):
+                research.run(self.cfg, proposal(10))
+            self.assertFalse(self.tested)
+            self.verdicts = ["Failed"]
+            result = research.run(self.cfg, proposal(10, hypothesis="Less turnover should improve the cost check."))
+            self.assertIn("Similar structure to Original", result["note"])
+            self.assertIn("Less turnover", result["note"])
+        self.assertEqual(research.review(self.cfg, old["spec"], "", rows[1:]), "")
+
+    def test_next_pass_uses_new_failure_without_a_model_or_a_network(self):
+        prompts = []
+        def fake_model(text, *unused):
+            prompts.append(text)
+            return reply() if len(prompts) == 1 else reply(name="Second", type="formula",
+                                                          formula=FORMULA, periods=dict(days=10))
+
+        def record(name, spec, note):
+            row = dict(time="2026-01-01", group=research.group(self.cfg), name=name, spec=spec,
+                       checks=[dict(check="20bp costs", passed=False, detail="sample")],
+                       settings=[], note=note, verdict="Failed")
+            skeptic.save(row)
+            return row
+
+        with mock.patch.object(research, "PASSES", 2), mock.patch.object(research, "trial", record):
+            research.hunt(self.cfg, fake_model)
+        self.assertNotIn(memory.QUESTIONS["20bp costs"], prompts[0])
+        self.assertIn(memory.QUESTIONS["20bp costs"], prompts[1])
+        self.assertEqual(len(skeptic.history()), 2)
+
+    def test_regimes_use_previous_close_exclude_spy_and_stop_before_holdout(self):
+        dates = pd.bdate_range("2020-01-01", periods=264)
+        panel = pd.DataFrame({"date": dates, "SPY": [100 + i / 10 for i in range(264)],
+                              "A": [100 + i % 3 for i in range(264)]})
+        panel["B"] = panel.A * 2
+        panel.loc[249:, "SPY"] = 1
+        prices = panel.melt("date", var_name="symbol", value_name="close")
+        rows = memory.regimes(prices, dates[250])
+        self.assertEqual(rows, [dict(spy_vs_200d="At or above", volatility="Low",
+                                     sessions=50, mean_correlation=1.)])
+        prices.loc[prices.date >= dates[250], "close"] = 99999
+        self.assertEqual(memory.regimes(prices, dates[250]), rows)
+
+    def test_expired_snapshot_allows_retest_but_other_errors_stop_it(self):
+        spec = dict(type="breakout", entry=30, exit=10)
+        old = dict(name="Original", spec=spec, group=research.group(self.cfg), snapshot={"digest": "old"},
+                   verdict="Failed", checks=[], settings=[])
+        skeptic.verify.side_effect = ValueError("Inputs changed. Retest before approval.")
+        self.assertIn("Retest", research.review(self.cfg, spec, "", [old]))
+        skeptic.verify.side_effect = ValueError("Missing prices")
+        with self.assertRaisesRegex(ValueError, "Missing prices"):
+            research.review(self.cfg, spec, "", [old])
 
     def test_formula_approval_never_installs_python(self):
         self.verdicts = ["Robust"]

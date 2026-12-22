@@ -93,12 +93,14 @@ combined = { warn = 0.05, pause = 0.10 }
 strategies = []
 budget = 5000
 
+# Shared daily equity universe for local formulas and optional Claude proposals.
+[research]
+group = "Asset classes"
+
 # AI forward trial. `claude -p` on your Claude subscription picks up to `max_picks` long positions from
 # `group` before each session opens. Graded over [trials] sessions against [trials] benchmarks.
 [ai]
 group = "Watchlist"
-# Group the AI research run searches and the skeptic tests on.
-research_group = "Asset classes"
 max_picks = 3
 # Separate positions the AI must open and close before a verdict, like `min_trades` for strategies.
 min_trades = 20

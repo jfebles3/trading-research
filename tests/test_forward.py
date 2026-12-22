@@ -145,7 +145,7 @@ class ForwardTests(unittest.TestCase):
         self.assertEqual(forward.grade(spec, rows, orders, 5)[0]["Result"], "Passed")
 
     def test_dashboard_trial_and_settings(self):
-        app = AppTest.from_file(str(config.ROOT / "dashboard.py"), default_timeout=20).run()
+        app = AppTest.from_file(str(config.ROOT / "trading_research/dashboard/legacy_streamlit.py"), default_timeout=20).run()
         for page in app.sidebar.radio[0].options:
             app.sidebar.radio[0].set_value(page).run()
             self.assertFalse(app.exception or app.error, page)

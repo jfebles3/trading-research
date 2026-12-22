@@ -24,8 +24,8 @@ if not exist ".venv\Scripts\python.exe" (
     set "FIRST=1"
 )
 rem Install on the first start, and again whenever an update needs something new.
-".venv\Scripts\python.exe" -c "import streamlit, webview, pandas, numpy, exchange_calendars, websockets.sync.client, massive; assert 15 <= int(websockets.__version__.split('.')[0]) < 19" >nul 2>nul || (
-    ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto failed
+".venv\Scripts\python.exe" -c "import webview" >nul 2>nul || (
+    ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q "pywebview>=6.2" || goto failed
 )
 if defined FIRST (
     rem A desktop shortcut, so next time it's one double-click from the desktop.

@@ -1,0 +1,4 @@
+# Optional provider integrations. The offline desktop needs neither package.
+databento==0.93.0
+ib_async==3.1.0
+exchange-calendars>=4.13.4,<5

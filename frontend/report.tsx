@@ -296,7 +296,12 @@ export function Market({
           on={select}
         />
         <span>{m.universe}</span>
-        {m.price_source && <span>{m.price_source}</span>}
+        {m.price_source && (
+          <span>
+            {m.price_source}
+            {m.csv_origin && " · " + m.csv_origin + " (user supplied)"}
+          </span>
+        )}
         {m.cache?.massive_sessions?.length > 0 && (
           <span className="Warning">
             Massive fallback · {m.cache.massive_sessions.join(", ")}

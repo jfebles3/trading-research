@@ -121,4 +121,4 @@ def refresh():
 
 
 if __name__ == "__main__":
-    print(json.dumps(refresh(), indent=2))
+    raise SystemExit("Equity imports retired in futures-only mode.")

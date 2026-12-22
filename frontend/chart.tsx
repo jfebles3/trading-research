@@ -2,7 +2,6 @@
 import {
   createChart,
   LineSeries,
-  AreaSeries,
   ColorType,
   CrosshairMode,
   LineStyle,
@@ -19,31 +18,34 @@ export const pct = (n: number | null) =>
   n == null ? "—" : (n > 0 ? "+" : "") + num(n) + "%";
 export const tone = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "");
 export const colors: Record<string, string> = {
-  Crossover: "#5796ff",
-  Breakout: "#e797ff",
-  "Relative strength": "#39d3bc",
-  SPY: "#ffb74d",
-  "Equal basket": "#b29bff",
-  Cash: "#b2bfd4",
-  "SPY hold": "#ffb74d",
-  "Equal initial basket": "#b29bff",
-  equity: "#5796ff",
-  spy: "#ffb74d",
-  Drawdown: "#fa666c",
-  Beta: "#ffb74d",
-  Volatility: "#539bff",
-  Sharpe: "#36c7ac",
+  "Equal portfolio": "#a8caff",
+  "AI trial": "#c0acf5",
+  AI: "#c0acf5",
+  Crossover: "#80bfff",
+  Breakout: "#d3abd0",
+  "Relative strength": "#74d2d6",
+  SPY: "#d4d8e0",
+  "Equal basket": "#b0a4df",
+  Cash: "#9099a8",
+  "SPY hold": "#d4d8e0",
+  "Equal initial basket": "#b0a4df",
+  equity: "#80bfff",
+  spy: "#d4d8e0",
+  Drawdown: "#f87171",
+  Beta: "#80bfff",
+  Volatility: "#80bfff",
+  Sharpe: "#80bfff",
 };
 // Strategies named in config.toml get a stable color from their name.
 const palette = [
-  "#5796ff",
-  "#e797ff",
-  "#39d3bc",
-  "#ff8a65",
-  "#d4e157",
-  "#4dd0e1",
-  "#f06292",
-  "#9ccc65",
+  "#80bfff",
+  "#d3abd0",
+  "#74d2d6",
+  "#b8aae8",
+  "#97c1ba",
+  "#91abcd",
+  "#dda8b4",
+  "#b9c6d6",
 ];
 export const colorOf = (name: string) =>
   colors[name] ??
@@ -89,30 +91,31 @@ export function Plot({
     const chart = createChart(box.current, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#131722" },
-        textColor: "#aeb7cb",
-        fontFamily: "Segoe UI, sans-serif",
+        background: { type: ColorType.Solid, color: "#121519" },
+        textColor: "#9099a8",
+        fontFamily: "Plex Mono, Consolas, monospace",
         fontSize: 12,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#202533" },
-        horzLines: { color: "#252b39" },
+        vertLines: { color: "#1d2228" },
+        horzLines: { color: "#232830" },
       },
       rightPriceScale: {
-        borderColor: "#303747",
+        borderColor: "#272c33",
         scaleMargins: { top: 0.09, bottom: 0.12 },
       },
       timeScale: {
-        borderColor: "#303747",
+        lockVisibleTimeRangeOnResize: true,
+        borderColor: "#272c33",
         minBarSpacing: 0.01,
         fixLeftEdge: true,
         fixRightEdge: true,
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "#9aa7bd", style: LineStyle.Dashed },
-        horzLine: { color: "#9aa7bd", style: LineStyle.Dashed },
+        vertLine: { color: "#a1b1c2", style: LineStyle.Dashed },
+        horzLine: { color: "#a1b1c2", style: LineStyle.Dashed },
       },
       localization: {
         priceFormatter: (v: number) =>
@@ -128,21 +131,12 @@ export function Plot({
         priceLineColor: color,
         crosshairMarkerRadius: 4,
       };
-      const line =
-        i === 0
-          ? chart.addSeries(AreaSeries, {
-              ...common,
-              lineColor: color,
-              topColor: color + "43",
-              bottomColor: color + "02",
-              lineWidth: 2,
-            })
-          : chart.addSeries(LineSeries, {
-              ...common,
-              color,
-              lineWidth: 2,
-              lineStyle: name === "Cash" ? LineStyle.Dashed : LineStyle.Solid,
-            });
+      const line = chart.addSeries(LineSeries, {
+        ...common,
+        color,
+        lineWidth: i === 0 ? 2 : 1,
+        lineStyle: name === "Cash" ? LineStyle.Dashed : LineStyle.Solid,
+      });
       line.setData(
         rows.map((r) =>
           r[name] == null

@@ -36,12 +36,12 @@ const summary = (d: Day) =>
   " · " +
   ordersText(d.fills);
 function shade(d: Day, peak: number) {
-  if (!d.cents) return "#242b39";
+  if (!d.cents) return "#232830";
   const strength = Math.min(1, Math.abs(d.change) / peak);
   return (
     "rgba(" +
-    (d.cents > 0 ? "24,169,144," : "229,75,91,") +
-    (0.13 + 0.32 * Math.sqrt(strength)) +
+    (d.cents > 0 ? "52,211,153," : "248,113,113,") +
+    (0.09 + 0.30 * Math.sqrt(strength)) +
     ")"
   );
 }

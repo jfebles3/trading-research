@@ -1,4 +1,7 @@
-"""Refresh completed sessions only. Usable both from Task Scheduler and the UI."""
+"""Archived daily update functions. Old Windows tasks must exit before importing providers."""
+if __name__ == "__main__":
+    raise SystemExit(0)
+
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
@@ -114,7 +117,3 @@ def start():
                 print("Daily update failed:", type(exc).__name__, flush=True)
             time.sleep(900)
     Thread(target=loop, name="daily-prices", daemon=True).start()
-
-
-if __name__ == "__main__":
-    update()

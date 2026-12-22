@@ -38,9 +38,9 @@ def wait_until_ready(url, server, timeout=90):
 def main():
     port = free_port()
     url = f"http://127.0.0.1:{port}"
-    log = open(ROOT / "logs" / "dashboard.log", "w", encoding="utf-8")  # the server's output, for when it won't start
+    log = open(ROOT / "logs" / "futures" / "dashboard.log", "w", encoding="utf-8")
     server = subprocess.Popen(
-        [sys.executable, "-m", "trading_research.dashboard.server", str(port)],
+        [sys.executable, "-m", "trading_research.futures.server", str(port)],
         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         if wait_until_ready(url, server):
@@ -48,7 +48,7 @@ def main():
             webview.create_window(TITLE, url, width=1440, height=920, min_size=(1000, 700))
         else:
             webview.create_window(TITLE, html="<body style='font-family:sans-serif;padding:2em'><h2>The dashboard "
-                                  "didn't start.</h2><p>Details are in <code>logs\\dashboard.log</code>. Close this "
+                                  "didn't start.</h2><p>Details are in <code>logs\\futures\\dashboard.log</code>. Close this "
                                   "window and double-click start.bat again.</p></body>", width=640, height=300)
         if sys.platform == "win32":  # group under our own taskbar icon, not Python's
             import ctypes
@@ -60,5 +60,5 @@ def main():
 
 
 if __name__ == "__main__":
-    (ROOT / "logs").mkdir(exist_ok=True)
+    (ROOT / "logs" / "futures").mkdir(parents=True, exist_ok=True)
     main()
