@@ -115,19 +115,19 @@ function Candles({
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#131722" },
-        textColor: "#abb6ca",
-        fontFamily: "Segoe UI, sans-serif",
+        background: { type: ColorType.Solid, color: "#121519" },
+        textColor: "#9099a8",
+        fontFamily: "Plex Mono, Consolas, monospace",
         fontSize: 12,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#202634" },
-        horzLines: { color: "#242b39" },
+        vertLines: { color: "#1d2228" },
+        horzLines: { color: "#232830" },
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: {
-        borderColor: "#30394c",
+        borderColor: "#272c33",
         scaleMargins: { top: 0.07, bottom: 0.25 },
       },
       timeScale: {
@@ -136,7 +136,7 @@ function Candles({
         rightOffset: 6,
         barSpacing: 8,
         minBarSpacing: 0.3,
-        borderColor: "#30394c",
+        borderColor: "#272c33",
         shiftVisibleRangeOnNewBar: true,
         tickMarkFormatter: (t: Time, type: TickMarkType) =>
           type === TickMarkType.Time && typeof t === "number" ? ny(t) : null,
@@ -147,10 +147,10 @@ function Candles({
       },
     });
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: "#26a69a",
-      downColor: "#ef5350",
-      wickUpColor: "#26a69a",
-      wickDownColor: "#ef5350",
+      upColor: "#34d399",
+      downColor: "#f87171",
+      wickUpColor: "#34d399",
+      wickDownColor: "#f87171",
       borderVisible: false,
     });
     const volume = chart.addSeries(HistogramSeries, {
@@ -166,7 +166,7 @@ function Candles({
     const volBar = (b: Bar) => ({
       time: b.time as UTCTimestamp,
       value: b.volume,
-      color: b.close >= b.open ? "#26a69a88" : "#ef535088",
+      color: b.close >= b.open ? "#34d39988" : "#f8717188",
     });
     function draw(replace = false) {
       if (!active) return;

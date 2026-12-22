@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>@SOURCE@ · Gold research</title>
+<style>
+body{font:15px system-ui;background:#101a20;color:#e9eff0;margin:4% auto;width:92%;max-width:1150px}
+small,output,p{color:#aac0c6}h1{font-size:32px;margin:8px 0}h2{font-size:18px;margin-top:28px}
+b,small{color:#edc379}select,section,canvas{background:#19272e;border:1px solid #30444c;border-radius:6px}
+select{padding:10px;color:white;font:inherit;max-width:100%}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));padding:16px;gap:18px}
+strong{display:block;font-size:21px;margin-top:4px}canvas{width:100%;display:block;cursor:crosshair}
+output{display:block;min-height:24px;margin:8px 0;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #30444c;padding:8px}
+</style>
+<small>XAU / USD &nbsp; · &nbsp; OFFLINE SIMULATION</small>
+<h1>@SOURCE@</h1>
+<p>Research only. Synthetic runs test mechanics and provide no evidence of profitability.
+@HOLES@ missing intervals in evaluated history. Times in UTC. Costs are assumptions.</p>
+<select id="run" aria-label="Scenario"></select><p id="period"></p>
+<section id="stats"></section>
+<h2 id="headline"></h2><canvas id="price"></canvas><output id="quote"></output>
+<h2>Realized equity · USD</h2><canvas id="curve"></canvas><output id="balance"></output>
+<h2>Monthly results</h2><table><thead><tr><th>Exit month</th><th>Net USD</th></tr></thead><tbody id="months"></tbody></table>
+<p>— indicates an undefined statistic. Drawdown uses closed trades. Hover over either chart to inspect values.</p>
+<script>
+const runs=@RESULTS@, el=id=>document.getElementById(id), fmt=v=>v==null?'—':v.toFixed(2);
+runs.forEach((r,i)=>el('run').add(new Option(r.name,i)));
+function chart(id,data,lines,marks,hover){
+ const c=el(id),ctx=c.getContext('2d'),w=c.clientWidth,h=id==='curve'?210:390;
+ c.width=w*2;c.height=h*2;c.style.height=h+'px';ctx.scale(2,2);
+ const values=data.flatMap(d=>d.slice(1)).concat(lines.map(l=>l[2]),marks.map(m=>m[2]));
+ let lo=Infinity,hi=-Infinity;
+ for(const v of values){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+ const span=hi-lo||1, step=(w-88)/data.length, x=i=>76+(i+.5)*step,y=v=>h-30-(v-lo)*(h-70)/span;
+ function line(a,b,d,e,color){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(d,e);ctx.stroke()}
+ function draw(index){
+ ctx.clearRect(0,0,w,h);ctx.font='12px system-ui';
+ for(let i=0;i<=4;i++){
+ const v=lo+i*span/4;line(74,y(v),w-10,y(v),'#30444c');ctx.fillStyle='#aac0c6';ctx.fillText(fmt(v),7,y(v)+4)}
+ data.forEach(([label,o,high,low,close],i)=>{
+ if(id==='curve'){
+ if(i)line(x(i-1),y(data[i-1][1]),x(i),y(o),'#65d4b0');
+ ctx.fillStyle='#65d4b0';ctx.fillRect(x(i)-2,y(o)-2,4,4);return}
+ const color=close>=o?'#65d4b0':'#ef907c';
+ line(x(i),y(high),x(i),y(low),color);ctx.fillStyle=color;
+ ctx.fillRect(x(i)-step*.28,Math.min(y(o),y(close)),step*.56,Math.max(2,Math.abs(y(o)-y(close))))});
+ lines.forEach(([i,label,v])=>{ctx.setLineDash([4,4]);line(x(i),y(v),w-10,y(v),'#bad0df');ctx.setLineDash([]);
+ ctx.fillStyle='#d7e4eb';ctx.fillText(label+' '+fmt(v),Math.max(76,w-120),y(v)-5)});
+ marks.forEach(([i,label,v],j)=>{ctx.fillStyle='#edc379';ctx.beginPath();ctx.arc(x(i),y(v),4,0,7);ctx.fill();
+ const tx=Math.min(w-54,Math.max(75,x(i)-18)),ty=16+(j%2)*15;
+ line(x(i),y(v),tx+14,ty+3,'#edc37977');ctx.fillText(label,tx,ty)});
+ ctx.fillStyle='#aac0c6';ctx.fillText(data[0][0],76,h-9);ctx.fillText(data.at(-1)[0],w-130,h-9);
+ if(index!=null){line(x(index),34,x(index),h-22,'#ffffff99');hover(data[index])}}
+ draw();c.onpointermove=e=>draw(Math.max(0,Math.min(data.length-1,Math.floor((e.offsetX-76)/step))));
+ c.onpointerleave=()=>draw();
+}
+function render(){
+ const r=runs[el('run').selectedIndex],a=r.example;
+ el('period').textContent=r.period;
+ el('stats').innerHTML=Object.entries(r.stats).map(([k,v])=>'<div>'+k+'<strong>'+(Number.isInteger(v)?v:fmt(v))+'</strong></div>').join('');
+ el('headline').textContent=a?'First trade · '+a.direction+' · '+a.reason:'No trades in this period';
+ el('price').style.display=a?'block':'none';el('quote').textContent='';el('balance').textContent='';
+ if(a)chart('price',a.bars,a.lines,a.marks,d=>el('quote').textContent=d[0]+' UTC · O / H / L / C   '+d.slice(1).map(fmt).join(' / '));
+ chart('curve',r.equity.map((v,i)=>['Trade '+i,v]),[],[],d=>el('balance').textContent=d[0]+' · USD '+fmt(d[1]));
+ el('months').innerHTML=Object.entries(r.months).map(([m,v])=>'<tr><td>'+m+'</td><td>'+fmt(v)+'</td></tr>').join('');
+}
+el('run').onchange=render;window.onresize=render;render();
+</script></html>

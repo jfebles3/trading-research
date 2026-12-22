@@ -65,8 +65,40 @@ def sourced_runs(root):
         if path.parent.is_symlink():
             continue
         meta = json.loads(path.read_text(encoding="utf8"))
-        if meta.get("price_source") in (PROVIDER, CSV):
+        if meta.get("environment", "research") == "research" and (
+                meta.get("price_source") == PROVIDER or
+                (meta.get("price_source") == CSV and csv_origin(meta.get("csv_origin")))):
             yield path.parent
+
+
+def csv_origin(value):
+    """User attribution only. A provider name cannot authenticate the underlying prices."""
+    return value.strip() if isinstance(value, str) and 0 < len(value.strip()) <= 120 else ""
+
+
+def update_csv_trial(key, source, origin):
+    """Keep provenance beside the trial journal without changing the frozen replay engine."""
+    from trading_research.backtest import forward
+    origin = csv_origin(origin)
+    if not origin:
+        raise ValueError("Identify the market data provider before updating a trial. Test data is excluded.")
+    outcome = forward.evaluate(key, source)
+    record = dict(trial=key, provider=origin, end=outcome["end"], digest=outcome["digest"])
+    try:
+        with forward.DB.with_suffix(".sources.jsonl").open("a", encoding="utf8") as journal:
+            journal.write(json.dumps(record) + "\n")
+    except OSError as exc:
+        raise OSError("Trial updated, but the CSV source log could not be written. Check disk access.") from exc
+
+
+def save_comparison(result, root, cached, origin=""):
+    from trading_research.backtest import study
+    origin = "" if cached else csv_origin(origin)
+    research = cached or bool(origin)
+    result[0].update(environment="research" if research else "development",
+                     price_source=PROVIDER if cached else CSV, csv_origin=origin,
+                     cache=manifest() if cached else None)
+    return study.save_run(result, root if research else root / "development")
 
 
 def archive_path():

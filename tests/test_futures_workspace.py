@@ -1,0 +1,141 @@
+"""Synthetic end-to-end regression checks for the isolated futures desktop."""
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+
+from trading_research.futures.contracts import contract
+from trading_research.futures.replay import Bar
+from trading_research.futures.server import ASSETS, Handler
+from trading_research.futures.workspace import COSTS, Session, combined_risk, replay_schedule, snapshot
+
+
+class FuturesWorkspaceTests(unittest.TestCase):
+    def test_only_dated_micro_contracts(self):
+        for code in ("NQH27", "GCH27", "MNQ", "MNQF27", "MGCX", "XAUUSD", "SPY", "MGC1!", None):
+            with self.assertRaises(ValueError):
+                contract(code)
+        self.assertEqual(contract("MGCJ27").price_to_ticks("123.10"), 1231)
+        self.assertEqual(contract("MNQH27").price_to_ticks("123.25"), 493)
+
+    def test_synthetic_accounting_and_combined_limits(self):
+        result = snapshot()
+        self.assertEqual(result, snapshot())
+        self.assertFalse(result["routing"])
+        self.assertTrue(result["synthetic"])
+        self.assertEqual([m["net_cents"] for m in result["markets"]], [350, -1350])
+        self.assertEqual(result["combined"][-1]["net_cents"], -1000)
+        for m in result["markets"]:
+            self.assertEqual(m["control_cents"], 0)
+            self.assertEqual(m["net_cents"] - m["stressed_cents"], 2 * m["tick_cents"])
+            self.assertEqual(sum(f["quantity"] for f in m["fills"]), 0)
+            self.assertEqual(m["fills"][-1]["balance_cents"], m["ending_cents"])
+        for capital, limit in ((200_000, 20_000), (1_000_000, 500)):
+            with self.assertRaisesRegex(ValueError, "Shared"):
+                combined_risk(result["markets"], capital_cents=capital, loss_limit_cents=limit)
+
+    def test_flat_roll_and_early_close(self):
+        start = datetime(2027, 1, 4, 14, 30, tzinfo=UTC)
+        def session(symbol, at, price):
+            window = Session(symbol, at, at + timedelta(minutes=2), at - timedelta(days=1),
+                             at + timedelta(days=3), at + timedelta(days=2))
+            bars = [Bar(at + timedelta(minutes=i), symbol, price, price, price, price) for i in range(3)]
+            return window, bars, [1, 1, 1]
+        first = session("MGCJ27", start, 20000)
+        second = session("MGCM27", start + timedelta(days=1), 35000)
+        result = replay_schedule([first, second], starting_cents=500_000, costs=COSTS)
+        self.assertTrue(result["sessions"][1]["rolled"])
+        self.assertEqual(result["net_cents"], -1100)  # only costs, no gain from the month gap
+        for report, (window, _, _) in zip(result["sessions"], (first, second)):
+            self.assertEqual(report["fills"][-1]["at"], window.cutoff.isoformat())
+        for change in (dict(exchange_stop=first[0].cutoff), dict(broker_stop=None),
+                       dict(known_at=first[0].cutoff), dict(broker_stop=first[0].cutoff)):
+            with self.assertRaises(ValueError):
+                replace(first[0], **change).validate()
+        with self.assertRaises(ValueError):
+            replay_schedule([second, first], starting_cents=500_000, costs=COSTS)
+
+    def test_isolated_interpreter_no_credentials_or_legacy_imports(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "logs" / "trials.jsonl"
+            journal.parent.mkdir()
+            journal.write_bytes(b"synthetic sentinel")
+            code = f"""import sys
+sys.path.insert(0, {str(root)!r})
+def check(event, args):
+    if event in ('socket.connect', 'subprocess.Popen'):
+        raise AssertionError(event)
+sys.addaudithook(check)
+from trading_research.futures.server import snapshot
+assert len(snapshot()['markets']) == 2
+assert all(name.startswith('trading_research.futures') or name == 'trading_research'
+           for name in sys.modules if name.startswith('trading_research'))
+"""
+            subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], cwd=tmp, check=True, timeout=15)
+            self.assertEqual(journal.read_bytes(), b"synthetic sentinel")
+
+    def test_scheduled_modules_are_inert_and_both_launchers_use_futures(self):
+        root = Path(__file__).resolve().parents[1]
+        code = f"""import runpy, sys
+sys.path.insert(0, {str(root)!r})
+def audit(event, args):
+    if event in ('socket.connect', 'subprocess.Popen'):
+        raise AssertionError(event)
+sys.addaudithook(audit)
+for name in ('trading_research.daily_update', 'trading_research.ai.picks'):
+    try:
+        runpy.run_module(name, run_name='__main__')
+    except SystemExit as exc:
+        assert exc.code == 0
+    else:
+        raise AssertionError(name)
+from trading_research.futures import server
+ports = []
+server.serve = ports.append
+sys.argv = ['server', '8597']
+try:
+    runpy.run_module('trading_research.dashboard.server', run_name='__main__')
+except SystemExit:
+    pass
+assert ports == [8597]
+"""
+        subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], check=True, timeout=15)
+        self.assertIn('"trading_research.futures.server"', (root / "app.py").read_text(encoding="utf8"))
+
+    def test_http_allowlist(self):
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
+            thread = Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            conn = HTTPConnection("127.0.0.1", http.server_port, timeout=5)
+            headers = {"Origin": f"http://127.0.0.1:{http.server_port}", "Content-Type": "application/json"}
+            try:
+                for path in ASSETS:
+                    conn.request("GET", path)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertTrue(response.read())
+                for route in ("init", "orders", "refresh", "pick", "gold", "update", "run", "../.env"):
+                    conn.request("POST", "/api/" + route, "{}", headers)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 404)
+                    response.read()
+                for body, origin, status in [('{"symbol":"SPY"}', headers["Origin"], 400),
+                                             ("{}", "https://example.org", 403), ("{}", headers["Origin"], 200)]:
+                    conn.request("POST", "/api/futures", body, {**headers, "Origin": origin})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, status)
+                    data = response.read()
+                    if status == 200:
+                        self.assertEqual(json.loads(data), snapshot())
+            finally:
+                conn.close()
+                http.shutdown()
+                thread.join()

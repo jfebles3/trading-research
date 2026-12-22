@@ -7,7 +7,7 @@ import streamlit as st
 
 from trading_research import data
 from trading_research.backtest import study, forward
-from trading_research.dashboard import research_ui, terminal
+from trading_research.dashboard import terminal
 
 
 def trial_overview():
@@ -23,19 +23,6 @@ def trial_overview():
                          "Through": last.get("end", "Awaiting data"),
                          **{v["Strategy"]: v["Result"] for v in last.get("verdicts", [])}})
         st.dataframe(rows, hide_index=True, width="stretch")
-
-
-def example():
-    report = json.loads(data.archive_path().read_text(encoding="utf8"))
-    st.subheader("Alpaca SIP · archived example")
-    later = [r for r in report["daily"] if r["period"] == "Later"]
-    rule = st.selectbox("Strategy", [r["rule"] for r in later if r["rule"] not in ("SPY hold", "Equal initial basket")])
-    row = next(r for r in later if r["rule"] == rule)
-    research_ui.headline(row, report["plan"]["starting_cash"])
-    curve = pd.DataFrame.from_dict(report["curves"]["Later"], orient="index")
-    curve.index = pd.to_datetime(curve.index)
-    st.line_chart(curve[[rule, "SPY hold", "Equal initial basket"]], y_label="Month-end value ($)")
-    st.caption("Historical simulation only. This example is replaced by your first saved comparison.")
 
 
 def settings(cfg):
@@ -84,13 +71,23 @@ def prices(symbols, key):
             return raw[raw.date >= raw.groupby("symbol").date.min().max()]
         return read
     st.caption("Split-adjusted daily CSV · date, symbol, open, high, low, close, volume · optional dividend and lot")
-    upload = st.file_uploader("Daily CSV", type="csv", key="csv"+key)
+    upload = st.file_uploader("Daily CSV", type="csv", key="csv"+key,
+                              on_change=lambda: st.session_state.pop("origin"+key, None))
     if upload is not None:
+        origin = st.text_input("Market data provider", key="origin"+key, max_chars=120,
+                               help="Use only observed market data for research. Leave blank for development.")
+        if key != "daily" and not data.csv_origin(origin):
+            st.info("Identify the market data provider before updating a trial.")
+            return None
         return lambda: pd.read_csv(upload)
 
 
 def report(folder, strategies=False):
     meta = json.loads((folder / "settings.json").read_text(encoding="utf8"))
+    if meta.get("environment") == "development":
+        st.warning("Development replay. Excluded from research history.")
+    else:
+        st.caption(meta.get("csv_origin") or meta.get("price_source", "Unknown source"))
     summary = pd.read_csv(folder / "summary.csv")
     equity = pd.read_csv(folder / "equity.csv", index_col="date", parse_dates=True)
     terminal.run_strip(meta, folder, len(equity))
@@ -143,7 +140,12 @@ def trial_page(cfg):
             source = prices(spec["symbols"], key)
             if st.button("Update trial", disabled=source is None, type="primary"):
                 try:
-                    forward.evaluate(key, source)
+                    if st.session_state.get("csv"+key) is not None and not st.session_state.get("local"+key):
+                        data.update_csv_trial(key, source, st.session_state.get("origin"+key))
+                    elif data.manifest().get("massive_sessions"):
+                        raise ValueError("Forward trials wait until Alpaca replaces the Massive fallback sessions.")
+                    else:
+                        forward.evaluate(key, source)
                 except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
                     st.error(str(exc))
                 else:

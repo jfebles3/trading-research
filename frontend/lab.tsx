@@ -17,8 +17,8 @@ const heat = (v: number, max: number) =>
     : {
         backgroundColor:
           "rgba(" +
-          (v >= 0 ? "28,171,147," : "225,72,89,") +
-          (Math.min(1, Math.abs(v) / max) * 0.65 + 0.05) +
+          (v >= 0 ? "52,211,153," : "248,113,113,") +
+          (Math.min(1, Math.abs(v) / max) * 0.37 + 0.05) +
           ")",
       };
 export function Lab({
@@ -107,10 +107,10 @@ export function Lab({
                     height: (n / max) * 100 + "%",
                     background:
                       a.edges[i + 1] <= 0
-                        ? "#ef5350"
+                        ? "#f87171"
                         : a.edges[i] >= 0
-                          ? "#26a69a"
-                          : "#8496b5",
+                          ? "#34d399"
+                          : "#9099a8",
                   }}
                 />
               </div>

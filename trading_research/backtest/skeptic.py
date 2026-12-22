@@ -170,6 +170,9 @@ def check(cfg, name, spec=None, group=None, note=""):
     minimum = spec.get("min_trades", 10)
     training_count = forward.independent(trades)
     scores = [sharpe(panel, replace(plan, strategies={name: c}), name, start, end)[0] for c in combos[1:]]
+    axes = [k for k in daily.periods(spec) if k != "formula"]
+    sweep = [dict(settings={k: c[k] for k in axes}, sharpe=float(s) if math.isfinite(s) else None)
+             for c, s in zip(combos, [ours, *scores])]
     near = np.mean([s >= 0.8 * ours for s in scores]) if scores and ours > 0 else 0.
     rows.append(dict(check="Settings sweep", passed=bool(near >= PLATEAU),
                      detail=f"{near:.0%} of {len(scores)} nearby settings keep 80% of the Sharpe (need {PLATEAU:.0%})"))
@@ -210,7 +213,7 @@ def check(cfg, name, spec=None, group=None, note=""):
                else "Robust" if all(passed.values()) else "Fragile")
     entry = dict(time=datetime.now(timezone.utc).isoformat(), name=name, spec=spec, group=group, verdict=verdict,
                  snapshot=snapshot(cfg, spec, group, panels), p_value=held_stats["p"],
-                 checks=rows, note=note, settings=sorted({study.setting(c) for c in combos}))
+                 checks=rows, note=note, settings=sorted({study.setting(c) for c in combos}), sweep=sweep, axes=axes)
     save(entry)
     return entry
 

@@ -14,6 +14,21 @@ from trading_research.dashboard import analytics, server
 
 
 class DesktopTests(unittest.TestCase):
+    def test_csv_trial_provenance_tracks_successful_updates_only(self):
+        with TemporaryDirectory() as folder, patch.object(server.forward, "DB", Path(folder) / "trials.sqlite3"), \
+                patch.object(server.forward, "evaluate") as evaluate:
+            journal = Path(folder) / "trials.sources.jsonl"
+            payload = dict(id="example", csv="test", csv_origin="Sample provider")
+            evaluate.side_effect = ValueError("Bad dates")
+            with self.assertRaisesRegex(ValueError, "Bad dates"):
+                server.dispatch("update", payload)
+            self.assertFalse(journal.exists())
+            evaluate.side_effect = None
+            evaluate.return_value = dict(end="2026-12-11", digest="abc")
+            server.dispatch("update", payload)
+            self.assertEqual(json.loads(journal.read_text()), dict(trial="example", provider="Sample provider",
+                                                                    end="2026-12-11", digest="abc"))
+
     def test_calendar_compounding_and_peak(self):
         daily = pd.DataFrame({"date": ["2025-12-30", "2025-12-31", "2026-01-02"],
                               "A": [110., 99., 108.9], "SPY": [110., 99., 108.9]})
@@ -47,8 +62,21 @@ class DesktopTests(unittest.TestCase):
                                 for symbol in state["groups"][group]])
             payload = dict(group=group, risk=state["risk"], settings=dict(state, cash=6300),
                            csv=raw.to_csv(index=False))
-            key = server.dispatch("compare", payload)
+            preview = server.dispatch("compare", payload)
+            self.assertTrue(preview["development"])
+            self.assertTrue(preview["summary"])
+            self.assertEqual(server.dispatch("init", {})["runs"], [])
+            self.assertEqual(server.dispatch("init", {})["inventory"]["development"], 1)
+            with self.assertRaises(KeyError):
+                server.dispatch("run", {"id": preview["id"]})
+            with self.assertRaisesRegex(ValueError, "provider"):
+                server.dispatch("update", dict(payload, id="missing", csv_origin="  "))
+            with self.assertRaisesRegex(ValueError, "Alpaca"):
+                server.dispatch("compare", dict(payload, final=True))
+            key = server.dispatch("compare", dict(payload, csv_origin="Fixture provider"))
             run = server.dispatch("run", {"id": key})
+            self.assertEqual(run["meta"]["csv_origin"], "Fixture provider")
+            self.assertEqual(run["meta"]["environment"], "research")
             self.assertEqual(run["equity"][-1]["Cash"], 6300)
             self.assertIn("symbol", server.dispatch("orders", {"id": key}))
             self.assertEqual(server.dispatch("journal", {"id": key}), [])
@@ -57,6 +85,22 @@ class DesktopTests(unittest.TestCase):
             json.dumps([stats, run], allow_nan=False)
             with self.assertRaises(KeyError):
                 server.dispatch("run", {"id": ".."})
+
+    def test_archive_retains_exposure_without_restoring_active_reports(self):
+        with TemporaryDirectory() as folder, patch.object(server, "RUNS", Path(folder) / "runs"), \
+                patch.object(server.skeptic, "history", return_value=[]):
+            root = Path(folder) / "archive/phase-0/runs"
+            cfg = server.config.load()
+            for name, source in [("legacy", None), ("sourced", "Alpaca SIP")]:
+                path = root / name
+                path.mkdir(parents=True)
+                meta = dict(price_source=source, end="2026-12-11", plan=dict(strategies=cfg["strategies"]))
+                (path / "settings.json").write_text(json.dumps(meta))
+            state = server.dispatch("init", {})
+            self.assertEqual(state["runs"], [])
+            self.assertEqual(state["inventory"], dict(archived=2, alpaca=1, development=0))
+            self.assertEqual(state["rechecked"], list(cfg["strategies"]))
+            self.assertEqual(state["final_checks"], 0)
 
     def test_local_http_boundary(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as http:

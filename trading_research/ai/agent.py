@@ -72,7 +72,9 @@ def log(event, path=LOG_PATH):
 class Session:
     """Runs the model's tool calls against the broker and keeps count of orders."""
 
-    def __init__(self, broker, dry_run=True, log_path=LOG_PATH):
+    def __init__(self, broker, dry_run=True, log_path=None):
+        if log_path is None:
+            log_path = LOG_PATH.parent / "development" / LOG_PATH.name if dry_run else LOG_PATH
         self.broker, self.dry_run, self.log_path = broker, dry_run, log_path
         self.orders = []
         self.reserved = []

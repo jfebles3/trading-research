@@ -3,20 +3,20 @@
 One pick per session, saved with a timestamp before that session opens, and never redone, so a bad pick
 cannot be swapped for a better one. Picks are graded on later prices only. Nothing here sends orders.
 """
+if __name__ == "__main__":
+    raise SystemExit(0)  # Retired Windows task. Never load a provider or invoke a model.
+
 from contextlib import closing
 from datetime import datetime, timezone
 import json
-import os
 import re
-import shutil
 import sqlite3
-import subprocess
-from tempfile import TemporaryDirectory
 
 import exchange_calendars as xc
 import pandas as pd
 
 from trading_research import config, data
+from trading_research.ai import claude
 from trading_research.alpaca_history import NY
 from trading_research.backtest import forward
 from trading_research.strategies.indicators import daily_snapshot
@@ -87,21 +87,7 @@ def prompt(raw, symbols, day, limit, news=()):
 
 
 def ask(text, system=SYSTEM, tools="", model=None):
-    """Run `claude -p` on the signed-in subscription, with no tools unless named. Never the paid API."""
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    extra = (["--allowedTools", tools] if tools else []) + (["--model", model] if model else [])
-    with TemporaryDirectory() as folder:
-        done = subprocess.run([shutil.which("claude") or "claude", "-p", "--output-format", "json", "--tools", tools,
-                               "--strict-mcp-config", "--no-session-persistence", "--system-prompt", system, *extra],
-                              input=text, capture_output=True, text=True, encoding="utf8", timeout=900,
-                              cwd=folder, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    try:
-        out = json.loads(done.stdout)
-        if done.returncode or out.get("is_error"):
-            raise ValueError
-        return out["result"]
-    except (ValueError, KeyError, TypeError):
-        raise RuntimeError("claude -p failed. Run `claude` once to sign in, and check your plan's usage limits.") from None
+    return claude.ask(text, system, tools, model)
 
 
 def parse(text, symbols, limit):
@@ -189,6 +175,8 @@ def grade(cfg, raw, saved):
                             done)[0]
     matched = frame[frame.picked]
     curve = (1 + frame[["AI", "SPY", "Equal basket"]]).cumprod() * cfg["study"]["starting_cash"]
+    # Each return becomes observable at the following open, not the opening trade.
+    curve["valued_at"] = opens.index[opens.index.get_indexer(frame.index) + 1]
     return dict(result=verdict["Result"], trades=verdict["Separate trades"], min_trades=verdict["Required"],
                 sessions=done, required=sessions, picks=int(frame.picked.sum()),
                 missed=int((~frame.picked).sum()), ai_pct=result, benchmarks=targets,
@@ -200,8 +188,3 @@ def headlines(symbols):
     from trading_research.dashboard.market import client
     from trading_research.ai.research import headlines as recent
     return recent(client(), symbols)
-
-
-if __name__ == "__main__":
-    # For Task Scheduler: run before 09:30 New York time on session days.
-    print(pick(config.load(), news=headlines))

@@ -120,7 +120,7 @@ class StudyTests(unittest.TestCase):
 
     def test_dashboard_without_private_data(self):
         with TemporaryDirectory() as tmp, patch("trading_research.data.DATA", Path(tmp)):
-            app = AppTest.from_file(str(config.ROOT / "dashboard.py"), default_timeout=20).run()
+            app = AppTest.from_file(str(config.ROOT / "trading_research/dashboard/legacy_streamlit.py"), default_timeout=20).run()
             self.assertFalse(app.exception or app.error)
             app.sidebar.radio[0].set_value("Backtesting").run()
             self.assertTrue(app.button[0].disabled)
