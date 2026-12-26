@@ -22,7 +22,7 @@ Install Python 3.11 or later on Windows and double-click [start.bat](start.bat).
 python -m trading_research.futures.server 8597
 ```
 
-**Run synthetic research cycle** works right away with made-up prices. The big search needs price history from [Databento](https://databento.com), which is paid and not included here.
+The Live, Trades and Bots screens work right away on a made-up practice market. The searches need price history from [Databento](https://databento.com), which is paid and not included here.
 
 ## Add real price history
 
@@ -35,9 +35,21 @@ Install [requirements-futures.txt](requirements-futures.txt) and put `DATABENTO_
 | `history-download MNQ --max-usd 11 --confirm-billable` | Buys it, up to the limit you set. Adding `--retry-pending` after an interruption may charge that year twice |
 | `history-study MNQ --confirm-development` | Tests the starting rules and saves one report |
 
-Then select **Start big search** in the app. It takes about an hour, saves progress and keeps running if you close the window.
+Then open **Older tools** at the bottom of the app and select **Start big search**. It takes about an hour, saves progress and keeps running if you close the window.
 
 The daily idea search is optional. `python -m trading_research.futures.loop` asks Claude for up to three ideas per market through a signed-in Claude Code subscription, and [schedule-futures.ps1](schedule-futures.ps1) runs it on weekdays at 18:00. It pauses once a big search has started, after 100 new ideas per market, or when an idea passes.
+
+## New setups
+
+The **Tests** screen lists 29 ideas: 13 chart setups at two targets each, plus three Big Search finalists that never got a real check. Nothing runs until you approve the plan. The approval covers the exact list, rules and code, so any change needs a new one. Each idea faces ten tests, and a pass only earns paper trading because the 2017 to 2024 prices were used before.
+
+**Review** shows real days with the outcome hidden, so you can check that each setup is spotted correctly.
+
+## Prop firm simulator
+
+The **Prop** screen plays a made-up MNQ record through Lucid Trading, Topstep or MyFundedFutures 50K rules as read on 2026-12-25: trailing loss limit, daily limit, consistency, resets, fees, contract limits and payouts. It simulates 500 years of 252 sessions and shows the same record with its average profit removed, since luck alone can earn payouts.
+
+`python -m trading_research.futures.prop KEY` does the same for a saved MNQ rule on the development history. That history has already been used for research, so the result is not new evidence. Rules live in `PRESETS` in [prop.py](trading_research/futures/prop.py). Check them against the firm's site before relying on a number.
 
 ## Code layout
 

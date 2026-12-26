@@ -1,0 +1,140 @@
+from contextlib import closing
+from datetime import date, timedelta
+from pathlib import Path
+import random
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tests.test_futures_setups import context, session
+from trading_research.futures import desk, evidence, history, lab, setups
+
+
+class DeskTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "desk.sqlite3"
+
+    def play(self, minutes, **bots):
+        for key in setups.SETUPS:
+            if key != "odds":
+                desk.bot(key, bots.get(key, False), self.path)
+        while minutes > 0:
+            out = desk.step(min(minutes, 390), self.path)
+            minutes -= 390
+        return out
+
+    def test_a_lone_bot_trades_exactly_like_the_test_engine(self):
+        for key in ("pullback", "sweep"):
+            with self.subTest(key), patch.object(desk, "DAILY_LOSS", 10 ** 9), patch.object(desk, "RULES", self.endless):
+                desk.reset(self.path)
+                out = self.play(390 * 8, **{key: True})
+                self.assertGreater(out["trade_count"], 3)
+                state = desk._fresh(out["account"])
+                expected = []
+                for _ in range(8):
+                    bars = desk._day(state).bars
+                    hit = setups.find(key, bars, desk._context(state))
+                    if hit:
+                        expected.append(lab._run(bars, hit, desk.REWARD)["net_cents"])
+                    desk._close_day(state)
+                    desk._open_next(state)
+                self.assertEqual([t["net"] for t in reversed(out["trades"])], [n for n in expected if n])
+
+    @staticmethod
+    def endless():
+        from dataclasses import replace
+        return replace(desk.prop.PRESETS["lucid"], max_loss=10 ** 9, target=10 ** 9)
+
+    def test_only_one_position_at_a_time_and_refusals_are_logged(self):
+        with patch.object(desk, "RULES", self.endless):
+            out = self.play(390 * 12, **{k: True for k in setups.SETUPS if k != "odds"})
+        self.assertGreater(out["blocked_count"], 0)
+        spans = sorted((t["session"], t["opened"], t["closed"]) for t in out["trades"])
+        for (day, _, closed), (later, opened, _) in zip(spans, spans[1:]):
+            self.assertTrue(later > day or opened >= closed)
+        self.assertEqual(out["balance"], sum(t["net"] for t in out["trades"]))
+        self.assertTrue(all(t["risk"] <= lab.RISK and t["size"] <= lab.MOST for t in out["trades"]))
+        for day in {t["session"] for t in out["trades"]}:
+            before_last = [t["net"] for t in sorted(out["trades"], key=lambda t: t["opened"]) if t["session"] == day][:-1]
+            self.assertGreater(sum(before_last), -desk.DAILY_LOSS)
+
+    def test_stop_everything_always_closes_the_open_trade(self):
+        desk.bot("pullback", True, self.path)
+        for _ in range(4000):
+            out = desk.step(1, self.path)
+            if out["position"] or out["status"] != "trading":
+                break
+        self.assertTrue(out["position"])
+        shown = out["position"]["open_net"]
+        stopped = desk.stop(self.path)
+        self.assertIsNone(stopped["position"])
+        self.assertIsNone(stopped["order"])
+        self.assertEqual(stopped["trades"][0]["net"], shown)
+        count = stopped["trade_count"]
+        self.assertEqual(desk.step(390, self.path)["trade_count"], count)
+        self.assertFalse(desk.resume(self.path)["stopped"])
+
+    def test_steps_do_not_depend_on_their_size_and_a_new_account_starts_clean(self):
+        one = desk.step(300, self.path)
+        other = self.path.with_name("other.sqlite3")
+        for _ in range(30):
+            two = desk.step(10, other)
+        self.assertEqual(one, two)
+        fresh = desk.reset(self.path)
+        self.assertEqual((fresh["account"], fresh["trade_count"], fresh["balance"], fresh["day"]), (2, 0, 0, 1))
+
+    def test_bad_input_is_refused(self):
+        for bad in (0, 391, True, 1.5, "1"):
+            with self.assertRaises(ValueError):
+                desk.step(bad, self.path)
+        for key, on in (("odds", True), ("nope", True), ("sweep", 1)):
+            with self.assertRaises(ValueError):
+                desk.bot(key, on, self.path)
+
+
+class ReviewTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        bars = [session(n, 200) for n in range(20)]
+        days = [history.Day(date(2020, 1, 1) + timedelta(days=n), b, 0) for n, b in enumerate(bars)]
+        market = patch.object(setups, "market", return_value=(days, [context(b, random.Random(n)) for n, b in enumerate(bars)]))
+        market.start()
+        self.addCleanup(market.stop)
+
+    def test_the_outcome_stays_hidden_until_the_mark_is_saved(self):
+        card = evidence.next_review("sweep", self.folder, random.Random(1))
+        self.assertEqual(len(card["bars"]), card["at"] + 1)
+        self.assertNotIn("opened", card)
+        full = evidence.mark_review(card["id"], "correct", self.folder)
+        self.assertEqual(len(full["bars"]), 200)
+        self.assertEqual(full["bars"][:card["at"] + 1], card["bars"])
+        self.assertEqual(full["counts"]["correct"], 1)
+        evidence.mark_review(card["id"], "wrong", self.folder)
+        self.assertEqual(evidence.mark_review(card["id"], "wrong", self.folder)["counts"], dict(correct=1, wrong=0, unsure=0))
+        seen = set()
+        with self.assertRaises(ValueError):
+            for n in range(60):
+                nxt = evidence.next_review("sweep", self.folder, random.Random(n))
+                self.assertNotIn(nxt["id"], seen | {card["id"]})
+                seen.add(nxt["id"])
+                evidence.mark_review(nxt["id"], "unsure", self.folder)
+
+    def test_bad_marks_are_refused(self):
+        for day, mark in (("2020-01-01:sweep", "good"), ("2031-01-01:sweep", "correct"), ("x", "correct"), ("2020-01-01:nope", "correct")):
+            with self.assertRaises(ValueError):
+                evidence.mark_review(day, mark, self.folder)
+        with self.assertRaises(ValueError):
+            evidence.next_review("odds", self.folder)
+
+    def test_an_empty_folder_reads_as_no_results(self):
+        self.assertFalse(evidence.search(self.folder)["ready"])
+        with self.assertRaises(ValueError):
+            evidence.weekly(self.folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

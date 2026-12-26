@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Research</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/night.css">
+<script defer src="/charts.js"></script>
+<script defer src="/night.js"></script>
+</head>
+<body>
+<div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
+<header class="bar">
+  <nav class="tabs" aria-label="Screens">
+    <a href="#overview">Overview</a>
+    <a href="#tests">Tests</a>
+    <a href="#review">Review</a>
+    <a href="#report">Report</a>
+    <a href="#prop">Prop</a>
+    <a href="#live">Live</a>
+    <a href="#trades">Trades</a>
+    <a href="#bots">Bots</a>
+  </nav>
+  <div class="tint" id="tint" role="group" aria-label="Accent color"></div>
+</header>
+<p id="alert" role="status" hidden></p>
+<main>
+
+<section id="overview" hidden>
+  <div class="hero"><b id="ov-passed">0</b><p><span id="ov-line">Loading saved results</span><small id="ov-sub"></small></p></div>
+  <div class="panel stage"><canvas id="race" data-h="380" role="img" aria-label="Every tested idea, stopped at the test it failed"></canvas></div>
+  <ol class="counts" id="ov-counts"></ol>
+  <div class="grid three">
+    <article class="panel lead"><h2>Next step</h2><p id="ov-next"></p><a class="button primary" id="ov-go" href="#tests">Read the test plan</a></article>
+    <article class="panel"><h2>Practice desk</h2><p class="big" id="ov-balance"></p><canvas id="ov-equity" data-h="74" role="img" aria-label="Practice account balance after each trade"></canvas><p class="dim" id="ov-desk"></p></article>
+    <article class="panel"><h2>Data left to test on</h2><ul class="years"><li><i></i><b>2017 to 2021</b>Used by the Big Search</li><li><i></i><b>2022 to 2024</b>Used once to check it</li><li class="lock"><i></i><b>Last two years</b>Locked for the final exam</li></ul></article>
+  </div>
+</section>
+
+<section id="tests" hidden>
+  <div class="hero"><b id="lab-count"></b><p><span id="lab-line"></span><small id="lab-sub"></small></p>
+    <div class="pills end" id="tests-view" role="group" aria-label="Which tests"><button type="button" data-view="new">New ideas</button><button type="button" data-view="old">Big Search</button></div></div>
+  <div id="view-new">
+    <article class="panel lead" id="plan"></article>
+    <div class="families" id="lab-list"></div>
+  </div>
+  <div id="view-old">
+    <div class="grid wide">
+      <article class="panel stage"><header><div><h2>All 2,880 ideas as a landscape</h2><p class="dim">Height is profit. Anything above the water line made money. Drag to turn it.</p></div><div class="pills" id="market" role="group" aria-label="Market"></div></header>
+        <canvas id="terrain" data-h="610" tabindex="0" role="img" aria-label="Landscape of every idea by profit. Use the left and right arrow keys to turn it."></canvas><p class="tip" id="terrain-tip"></p></article>
+      <article class="panel"><h2>How far they got</h2><ol class="funnel" id="funnel"></ol><h2>Where ideas made money</h2><p class="dim">Share in profit, search years</p><div class="scroll"><table class="heat" id="heat"></table></div></article>
+    </div>
+    <article class="panel"><h2>Finalists</h2><p class="dim" id="final-note"></p><div class="scroll"><table id="finals"></table></div></article>
+  </div>
+</section>
+
+<section id="review" hidden>
+  <div class="hero slim"><h1 id="rv-title">Loading price history</h1><p class="dim" id="rv-rule"></p><label class="end">Setup <select id="rv-setup"></select></label></div>
+  <div class="panel stage"><canvas id="chart" data-h="500" role="img" aria-label="Price chart up to the signal"></canvas></div>
+  <div class="grid review">
+    <div class="actions" id="rv-actions"><button type="button" class="button" data-mark="correct"><kbd>1</kbd>Correct</button><button type="button" class="button" data-mark="wrong"><kbd>2</kbd>Wrong</button><button type="button" class="button" data-mark="unsure"><kbd>3</kbd>Not sure</button><button type="button" class="button primary" id="rv-next"><kbd>N</kbd>Next chart</button></div>
+    <p class="verdict" id="rv-verdict" role="status"></p>
+    <p class="dim" id="rv-counts"></p>
+  </div>
+</section>
+
+<section id="report" hidden>
+  <div class="hero"><b id="rp-score"></b><p><span id="rp-line"></span><small id="rp-rule"></small></p><label class="end">Idea <select id="rp-pick"></select></label></div>
+  <article class="panel stage"><canvas id="rp-curve" data-h="280" role="img" aria-label="Running profit"></canvas></article>
+  <div class="grid cards" id="rp-cards"></div>
+</section>
+
+<section id="prop" hidden>
+  <div class="firms" id="firms" role="group" aria-label="Firm"></div>
+  <div class="grid prop">
+    <article class="panel stage"><div class="hero"><b id="pr-pass"></b><p><span>of evaluations pass</span><small id="pr-sub">With a made-up trading record. Change it below.</small></p></div><canvas id="fan" data-h="440" role="img" aria-label="Simulated evaluation accounts until they pass or fail"></canvas>
+      <p class="key"><span class="pass">Passed</span><span class="fail">Failed</span><span>Still going after 60 days</span></p></article>
+    <article class="panel"><h2>What if the trading looked like this?</h2><form id="pr-form">
+      <label>Trades won <output id="o-win"></output><input id="p-win" type="range" min="30" max="70" value="45"></label>
+      <label>Win size, times the loss <output id="o-reward"></output><input id="p-reward" type="range" min="0.5" max="4" step="0.1" value="1.5"></label>
+      <label>Stop, in points <output id="o-stop"></output><input id="p-stop" type="range" min="5" max="100" value="25"></label>
+      <label>Micro contracts <output id="o-micros"></output><input id="p-micros" type="range" min="1" max="40" value="5"></label>
+      <label id="pr-pathbox">Payout path <select id="p-path"></select></label></form>
+      <div class="scroll"><table id="pr-table"></table></div><p class="verdict small" id="pr-verdict" role="status"></p></article>
+  </div>
+</section>
+
+<section id="live" hidden>
+  <div class="hero"><b id="lv-balance"></b><p><span id="lv-line"></span><small>Practice market with made-up prices. No real orders exist here.</small></p>
+    <div class="end controls"><button type="button" class="button primary" id="lv-play"></button><div class="pills" id="speed" role="group" aria-label="Speed"><button type="button" data-speed="1">1x</button><button type="button" data-speed="5">5x</button><button type="button" data-speed="30">30x</button></div><button type="button" class="button halt" id="lv-stop"></button></div></div>
+  <div class="grid wide">
+    <article class="panel stage"><canvas id="tape" data-h="430" role="img" aria-label="Practice price chart for today"></canvas></article>
+    <article class="panel"><h2 id="lv-firm"></h2><canvas id="gauge" data-h="210" role="img" aria-label="Balance between the loss limit and the profit target"></canvas><dl class="facts" id="lv-facts"></dl><h2>Open trade</h2><div id="lv-position"></div></article>
+  </div>
+  <article class="panel"><h2>Bots watching now</h2><ul class="watch" id="lv-bots"></ul></article>
+</section>
+
+<section id="trades" hidden>
+  <div class="hero"><b id="tr-net"></b><p><span id="tr-line"></span><small>Practice account. Made-up prices, real costs.</small></p><div class="pills end" id="tr-filter" role="group" aria-label="Bot"></div></div>
+  <article class="panel stage"><canvas id="bars" data-h="220" role="img" aria-label="Profit or loss of each trade in order. The table has the same numbers."></canvas><p class="tip" id="bars-tip"></p></article>
+  <div class="grid wide"><article class="panel"><h2>Trade log</h2><div class="scroll tall"><table id="tr-table"></table></div></article>
+  <article class="panel"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
+</section>
+
+<section id="bots" hidden>
+  <div class="hero"><b id="bt-on"></b><p><span id="bt-line"></span><small id="bt-sub"></small></p><button type="button" class="button end" id="bt-reset">Start a new practice account</button></div>
+  <div class="grid cards" id="bt-list"></div>
+</section>
+
+</main>
+<footer>Paper only. Live trading is off. <a href="/classic">Older tools</a></footer>
+</body>
+</html>
