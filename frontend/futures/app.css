@@ -1164,3 +1164,19 @@ footer b {
 @media (max-width: 560px) {
   .big-search-buttons, .big-search-buttons .run-button, .big-search-buttons .monitor-button { width:100%; justify-content:center; }
 }
+.prop-form { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:flex-end; padding:14px 14px 0; }
+.prop-form label { display:flex; flex-direction:column; gap:5px; min-width:0; font-size:11px; color:#a0acb1; }
+.prop-form input, .prop-form select { width:130px; max-width:100%; border:1px solid #303a41; border-radius:2px; background:#1a2025; color:var(--text); padding:6px 8px; font:12px "Plex Sans", Arial, sans-serif; }
+.prop-form input[type="checkbox"] { width:auto; margin:0; }
+.prop-form .prop-check { flex-direction:row; align-items:center; gap:8px; padding-bottom:7px; }
+.prop-form .run-button { margin:0; }
+.prop-form input:focus-visible, .prop-form select:focus-visible, .prop-form .run-button:focus-visible { outline:2px solid #6fa993; outline-offset:2px; }
+#prop-message:empty { display:none; }
+#prop-message { padding:0 14px; color:#e0a080; }
+#prop-result > * { grid-column:1 / -1; min-width:0; }
+#prop-result p, #prop-result h3 { overflow-wrap:anywhere; }
+@media (max-width: 560px) {
+  .prop-form label, .prop-form input, .prop-form select, .prop-form .run-button { width:100%; }
+  .prop-form .prop-check { width:auto; }
+  .prop-form .prop-check input[type="checkbox"] { width:auto; }
+}

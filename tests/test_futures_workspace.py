@@ -127,6 +127,14 @@ assert ports == [8597]
                     response = conn.getresponse()
                     self.assertEqual(response.status, 404)
                     response.read()
+                for route, body, status in (("evidence/search", "{}", 200), ("firms", "{}", 200), ("firms", '{"a":1}', 400),
+                                            ("lab/approve", "{}", 400), ("lab/approve", '{"plan":"wrong"}', 409), ("lab/report", '{"key":1}', 400),
+                                            ("desk/step", '{"count":true}', 400), ("desk/step", '{"count":"1"}', 400), ("desk/bot", '{"bot":"x"}', 400),
+                                            ("review/mark", '{"id":"x"}', 400), ("review/next", '{"setup":"odds"}', 409)):
+                    conn.request("POST", "/api/" + route, body, headers)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, status, route)
+                    response.read()
                 for body, origin, status in [('{"symbol":"SPY"}', headers["Origin"], 400),
                                              ("{}", "https://example.org", 403), ("{}", headers["Origin"], 200)]:
                     conn.request("POST", "/api/futures", body, {**headers, "Origin": origin})
