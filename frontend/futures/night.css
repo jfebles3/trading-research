@@ -76,6 +76,14 @@ section { scroll-margin-top: 100vh; padding: 26px 0 28px; animation: rise .35s c
 
 /* Solid panels with a gap between them. No outlines. */
 .sheet { display: grid; gap: 14px; }
+#in-body { grid-template-columns: minmax(0, 1fr); }
+#in-status { color: var(--dim); margin: 6px 0 20px; }
+#in-checks > div { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin-top: 10px; font-size: 14px; }
+#in-checks .meter { grid-column: 1 / -1; height: 4px; margin: 0; }
+#in-rates { white-space: nowrap; }
+#in-rates small { display: block; }
+#in-calibration:not(:empty), #insights .controls, #rp-links { margin-top: 18px; }
+#in-pick { max-width: 100%; }
 .sheet + .sheet, .sheet + div > .sheet:first-child, .numbers + .sheet, #plan + div { margin-top: 14px; }
 .cell { min-width: 0; padding: 24px 26px; border-radius: 16px; background: var(--panel); }
 .cell > h2:not(:first-child) { margin-top: 26px; }

@@ -38,13 +38,33 @@ Install [requirements-futures.txt](requirements-futures.txt) and put `DATABENTO_
 | `history-download MNQ --max-usd 11 --confirm-billable` | Buys it, up to the limit you set. Adding `--retry-pending` after an interruption may charge that year twice |
 | `history-study MNQ --confirm-development` | Tests the starting rules and saves one report |
 
-Then open **Older tools** at the bottom of the app and select **Start big search**. It takes about an hour, saves progress and keeps running if you close the window.
+Open **Ideas** to inspect saved Big Search results. The desktop no longer starts the old search or its automation. Previous attempts and one-time checks remain recorded.
 
 The daily idea search is optional. `python -m trading_research.futures.loop` asks Claude for up to three ideas per market through a signed-in Claude Code subscription, and [schedule-futures.ps1](schedule-futures.ps1) runs it on weekdays at 18:00. It pauses once a big search has started, after 100 new ideas per market, or when an idea passes.
 
 ## New setups
 
-The **Tests** screen lists 29 ideas: 13 chart setups at two targets each, plus three Big Search finalists that never got a real check. Nothing runs until you approve the plan. The approval covers the exact list, rules and code, so any change needs a new one. Each idea faces ten tests, and a pass only earns paper trading because the 2017 to 2024 prices were used before.
+The **Tests** screen lists 13 setups at two targets each and three previous Big Search finalists. Approval covers the exact plan and code. A development pass requires all ten checks. A separately approved final examination must pass before real-time paper validation.
+
+**Insights** summarizes completed tests, failed checks and historical trade probabilities. **Replay** shows the underlying historical NQ bars with simulated MNQ fills. The practice desk uses generated prices.
+
+**Report → Research run** opens a saved snapshot with its original checks and engine fingerprint. The app captures a completed plan when it reads its finished status. Open the app after an unattended run and before changing the grading code. Older runs without a snapshot show unavailable grades. Historical replay requires the current matching plan.
+
+### Scout overnight research
+
+Scout starts paused. In **Scout → Overnight review**, set **Strategies per night** (1–10, default 10), check the standing approval and save. Leave the app running and the computer awake from 20:00 to 06:00 local time. The worker resumes interrupted trials on restart within that window. Pausing prevents new tests after the active one finishes. A changed Scout implementation, lab plan or development archive requires renewed approval. The existing lab approval stays separate.
+
+Scout searches Reddit, GitHub, arXiv and TradingView hourly using free public endpoints. Providers can block requests or return no usable rules. GitHub documentation is read as text. **Add a public source** accepts pasted text with an HTTPS citation. Scout never runs code from a website. It accepts a narrow set of explicit MNQ or Nasdaq futures rules with a direction, timeframe, price or range condition, fixed stop and target. It also recognizes closes beyond previous-day or 15-minute opening-range levels. Missing or ambiguous rules can leave the queue empty. The parser can misinterpret prose, so check the cited source before advancing an idea.
+
+An optional local AI reads rules the parser misses. Put `Qwen3.5-9B-Q4_K_M.gguf` and the llama.cpp `llama-b13718` Windows Vulkan build in `logs/futures/models`. Every number it reports must appear in an exact quote, or the rule is dropped. It can also propose one bounded stop variation per four sourced trials, and it never grades or approves. `python -m tests.scout_reading_cases` checks its reading on labelled examples. Scout makes no purchases or paid API calls.
+
+The worker builds temporary scripts from validated rule fields in a separate Python process. It models one MNQ contract, at most one entry per session on the next bar, stop-first ties and adverse gaps. Screening uses the existing NQ development archive, a 504-session warmup, one-session purge and successive 63-session blocks. It checks costs, extra slippage, trade count, an approximate multiple-testing adjustment, resampled drawdowns and simulated Lucid payouts after fees. The stressed prop estimate ranks candidates by mean net over 500 simulated years. The first 504 sessions are excluded from scoring. No model is fitted to those sessions.
+
+**Promising** means eligible for further research. Development data has already been studied. Review overlap with older lab hypotheses, include Scout attempts in any future study and require independent validation before promotion. Existing manual cards and frozen briefs remain available. The new journal is stored locally in `logs/futures/history/scout_nights.sqlite3`. Scout cannot approve a lab plan, access the protected period or route orders.
+
+**System → Overnight queue** shows the current lab plan and its completion summary. For an approved unfinished plan you can opt into recovery on app restart. Recovery requires a stale heartbeat, no active worker, no manual stop and no recorded worker error. Otherwise use **Tests → Carry on** after reviewing the interruption. The read-only command `python -m trading_research.futures.overnight summary` shows the same counts. No Windows jobs are installed.
+
+Back up the local history directory separately. The lab journal, archived reports and Scout proposals are excluded from Git.
 
 **Review** shows real days with the outcome hidden, so you can check that each setup is spotted correctly.
 

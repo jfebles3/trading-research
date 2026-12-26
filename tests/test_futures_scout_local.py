@@ -1,0 +1,94 @@
+"""The local model is mocked. These check what the code accepts from it, and the Markdown library around it."""
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from trading_research.futures import mnq_library, scout, scout_local, scout_night as night, scout_sources, scout_test
+
+TEXT = "MNQ: buy a 5-minute close above yesterday's high. Risk 20 points and aim for 2R."
+REPLY = dict(complete=True, other_conditions=False, side="long", level="previous_high", close="above", minutes=5, stop=20, stop_unit="points",
+             exit=2, exit_unit="risk_multiple", entry_quote="buy a 5-minute close above yesterday's high", stop_quote="Risk 20 points", exit_quote="aim for 2R")
+
+
+class Reader(TestCase):
+    def read(self, text=TEXT, **changes):
+        with patch.object(scout_local, "ask", return_value={**REPLY, **changes}) as ask:
+            got = scout_local.read_rule("Post", text)
+        self.asked = ask.called
+        return got
+
+    def test_a_quoted_rule_becomes_a_valid_proposal(self):
+        got = self.read()
+        self.assertEqual((got["side"], got["stop"]["value"], got["exit"]["value"]), ("long", 80, 160))
+        card = scout_sources.proposal("Post", "https://example.test/a", got["rule"], got["side"], got["stop"], got["exit"], "Local AI read")
+        scout_test.validate(card)
+        self.assertEqual(self.read(level="previous_low"), got)  # the quoted words decide the level
+        self.assertEqual(self.read(exit=40, exit_unit="points"), got)  # and the multiple
+
+    def test_anything_not_in_the_words_is_refused(self):
+        for changes in (dict(stop=25), dict(minutes=15), dict(side="short"), dict(close="below"), dict(stop_unit="ticks"), dict(complete=False),
+                        dict(other_conditions=True), dict(level="other"), dict(entry_quote="buy a 5-minute close above yesterday's low"),
+                        dict(stop_quote="Risk 20 points."), dict(exit_quote=""), dict(exit_quote="aim for")):
+            self.assertIsNone(self.read(**changes), changes)
+
+    def test_unsupported_sources_never_reach_the_model(self):
+        for text in (TEXT.replace("MNQ", "ES"), TEXT + " Only above VWAP.", TEXT + " Sell the mirror image.", TEXT + " Trail the rest.", TEXT + " Final target 60."):
+            self.assertIsNone(self.read(text))
+            self.assertFalse(self.asked, text)
+
+    def test_overnight_reading_is_recorded_and_not_repeated(self):
+        with TemporaryDirectory() as root, closing(night._db(root)) as db, patch.object(night, "_local_model", return_value=str(scout_local.MODEL)), \
+                patch.object(mnq_library, "search", return_value=[]), patch.object(scout_local, "assess", side_effect=ValueError), \
+                patch.object(scout_local, "ask", return_value=dict(REPLY)) as ask:
+            def fetch():
+                url = "https://github.com/a/b"
+                return [dict(scout_sources.extract("Post", url, TEXT), provider="github", excerpt=TEXT)]
+            items = fetch()
+            self.assertIsNone(items[0]["card"])
+            night._annotate(items, db, root)
+            ask.assert_not_called()  # paused
+            with db:
+                db.execute("UPDATE settings SET enabled=1")
+            night._annotate(items, db, root)
+            with db:
+                night._record(db, "2026-12-26", items[0], root)
+            row = db.execute("SELECT * FROM items").fetchone()
+            self.assertEqual(row["status"], "queued")
+            self.assertIn("Risk 20 points", row["card"])
+            again = fetch()
+            night._annotate(again, db, root)
+            self.assertEqual(ask.call_count, 1)
+            self.assertEqual(scout.normalize(again[0]["card"]), scout.normalize(items[0]["card"]))
+
+
+class Library(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_search_reads_only_the_library(self):
+        for folder, name, text in (("01 - A", "Opening range", "# Opening range\n\nThe opening range is the first fifteen minutes of trading."),
+                                   ("07 - Research Opportunities", "Scout sources and disagreements", "# Opening range\n\nOpening range opening range from strangers.")):
+            (self.root / folder).mkdir()
+            (self.root / folder / (name + ".md")).write_text(text, encoding="utf8")
+        found = mnq_library.search("opening range", self.root)
+        self.assertEqual([hit["title"] for hit in found], ["Opening range"])
+        self.assertEqual(mnq_library.search("zebra", self.root), [])
+
+    def test_handwritten_changes_are_never_overwritten(self):
+        for body in ("first", "second"):
+            mnq_library._publish(self.root, "x", "note", body)
+        path = self.root / "x/note.md"
+        self.assertTrue(path.read_text(encoding="utf8").endswith("second\n"))
+        path.write_text(path.read_text(encoding="utf8") + "mine\n", encoding="utf8")
+        with self.assertRaises(ValueError):
+            mnq_library._publish(self.root, "x", "note", "third")
+        self.assertIn("mine", path.read_text(encoding="utf8"))
+
+    def test_only_plain_public_links_are_published(self):
+        self.assertEqual(mnq_library.public_url("https://github.com/a/b?token=x"), "https://github.com/a/b")
+        for url in ("http://github.com/a", "https://user@github.com/a", "https://evil.test/a", "https://github.com/a)b"):
+            self.assertEqual(mnq_library.public_url(url), "")

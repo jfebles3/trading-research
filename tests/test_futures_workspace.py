@@ -74,7 +74,8 @@ def check(event, args):
     if event in ('socket.connect', 'subprocess.Popen'):
         raise AssertionError(event)
 sys.addaudithook(check)
-from trading_research.futures.server import snapshot
+from trading_research.futures.server import Handler
+from trading_research.futures.workspace import snapshot
 assert len(snapshot()['markets']) == 2
 assert all(name.startswith('trading_research.futures') or name == 'trading_research'
            for name in sys.modules if name.startswith('trading_research'))
@@ -122,13 +123,31 @@ assert ports == [8597]
                     response = conn.getresponse()
                     self.assertEqual(response.status, 200)
                     self.assertTrue(response.read())
-                for route in ("init", "orders", "refresh", "pick", "gold", "update", "run", "../.env"):
+                for path in ("/classic", "/app.js", "/app.css", "/automation.js", "/prop.js", "/search.js", "/connections.js"):
+                    conn.request("GET", path)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 404, path)
+                    response.read()
+                for route in ("init", "orders", "refresh", "pick", "gold", "update", "run", "../.env",
+                              "futures", "search/status", "search/start", "search/stop", "research/status",
+                              "research/history", "research/run", "research/pause", "research/resume",
+                              "connections/status", "connections/rehearsal", "connections/download",
+                              "connections/observe", "connections/study", "connections/paper-check", "connections/order"):
                     conn.request("POST", "/api/" + route, "{}", headers)
                     response = conn.getresponse()
                     self.assertEqual(response.status, 404)
                     response.read()
                 for route, body, status in (("evidence/search", "{}", 200), ("firms", "{}", 200), ("firms", '{"a":1}', 400),
                                             ("lab/approve", "{}", 400), ("lab/approve", '{"plan":"wrong"}', 409), ("lab/report", '{"key":1}', 400),
+                                            ("lab/insights", '{"run":1}', 400), ("lab/replay", '{"key":"x","index":true}', 400),
+                                            ("archive/list", "{}", 200), ("archive/report", '{"key":"x"}', 400),
+                                            ("scout/status", "{}", 200), ("scout/add", '{"card":{}}', 409),
+                                            ("scout/morning", "{}", 200), ("scout/import", "{}", 400),
+                                            ("scout/configure", '{"enabled":true,"budget":false}', 400),
+                                            ("scout/configure", '{"enabled":true,"budget":11}', 409),
+                                            ("scout/freeze", '{"id":false}', 400), ("lab/resume", '{"plan":"wrong"}', 409),
+                                            ("overnight/summary", "{}", 200), ("overnight/recovery", '{"plan":"x","enabled":1}', 400),
+                                            ("lab/replay", '{"key":"x","index":-1}', 409),
                                             ("desk/step", '{"count":true}', 400), ("desk/step", '{"count":"1"}', 400), ("desk/bot", '{"bot":"x"}', 400),
                                             ("review/mark", '{"id":"x"}', 400), ("review/next", '{"setup":"odds"}', 409)):
                     conn.request("POST", "/api/" + route, body, headers)
@@ -137,12 +156,12 @@ assert ports == [8597]
                     response.read()
                 for body, origin, status in [('{"symbol":"SPY"}', headers["Origin"], 400),
                                              ("{}", "https://example.org", 403), ("{}", headers["Origin"], 200)]:
-                    conn.request("POST", "/api/futures", body, {**headers, "Origin": origin})
+                    conn.request("POST", "/api/firms", body, {**headers, "Origin": origin})
                     response = conn.getresponse()
                     self.assertEqual(response.status, status)
                     data = response.read()
                     if status == 200:
-                        self.assertEqual(json.loads(data), snapshot())
+                        self.assertIs(json.loads(data)["routing"], False)
             finally:
                 conn.close()
                 http.shutdown()

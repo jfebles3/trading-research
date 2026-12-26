@@ -1,19 +1,14 @@
 """Generated random prices and simulated workers only."""
 from contextlib import closing
 from datetime import date
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
-import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
-from threading import Thread
-from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from tests.test_futures_study import make_days
-from trading_research.futures import history, ideas, loop, server, study, sweep
+from trading_research.futures import history, ideas, loop, study, sweep
 
 START = date(2020, 1, 1)
 
@@ -160,31 +155,9 @@ class SweepTests(TestCase):
         self.assertIn("already used", error)
         self.assertIsNone(checked)
 
-    def test_routes_use_a_temp_directory_and_reject_any_payload(self):
+    def test_start_and_stop_simulated_workers(self):
         spawned = []
-        begin = sweep.start
-        routes = {"status": sweep.status, "start": lambda d: begin(d, spawn=spawned.append), "stop": sweep.stop}
-        fake = SimpleNamespace(**{k: (lambda *, f=f: f(self.dir)) for k, f in routes.items()})
-        with patch.object(server, "sweep", fake), ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as http:
-            Thread(target=http.serve_forever, daemon=True).start()
-
-            def post(route, payload):
-                conn = HTTPConnection("127.0.0.1", http.server_port, timeout=15)
-                self.addCleanup(conn.close)
-                conn.request("POST", "/api/search/" + route, json.dumps(payload),
-                             {"Origin": f"http://127.0.0.1:{http.server_port}", "Content-Type": "application/json"})
-                response = conn.getresponse()
-                body = response.read()
-                return response.status, json.loads(body) if response.status == 200 else None
-
-            try:
-                self.assertEqual(post("status", {})[1]["markets"][0]["state"], "ready")
-                self.assertEqual(post("start", {})[1]["markets"][0]["state"], "running")
-                self.assertEqual(spawned, ["MNQ", "MGC"])
-                self.assertEqual(post("stop", {})[1]["markets"][0]["state"], "stopped")
-                for route in ("status", "start", "stop"):
-                    for payload in ({"x": 1}, [], {"routing": True}):
-                        self.assertEqual(post(route, payload)[0], 400)
-                self.assertEqual(spawned, ["MNQ", "MGC"])
-            finally:
-                http.shutdown()
+        self.assertEqual(sweep.status(self.dir)["markets"][0]["state"], "ready")
+        self.assertEqual(sweep.start(self.dir, spawn=spawned.append)["markets"][0]["state"], "running")
+        self.assertEqual(spawned, ["MNQ", "MGC"])
+        self.assertEqual(sweep.stop(self.dir)["markets"][0]["state"], "stopped")

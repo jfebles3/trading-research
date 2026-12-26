@@ -113,14 +113,15 @@
     const stages = [["Tested", sum(m => m.nets.filter(v => v != null).length)], ["Made money", sum(m => m.won)], ["Higher costs", sum(m => m.solid)],
       ["Best few", sum(m => m.finalists.length)], ["Final check", sum(m => m.passed)]];
     const stopped = ["Lost money", "Lost once costs were higher", "Good, but not among the best", "Did not pass the final check"].map((label, i) => [label, stages[i][1] - stages[i + 1][1]]);
-    const colors = Charts.steps(stopped.length), groups = [...stopped.map((s, i) => [...s, colors[i]]), ["Passed", stages.at(-1)[1], "var(--good)"], ...(waiting.length ? [["Waiting to be tested", waiting.length, "var(--ink)"]] : [])];
+    if (done.length) stopped.push(["Failed the latest tests", done.filter(i => !i.passed).length]);
+    const colors = Charts.steps(stopped.length), groups = [...stopped.map((s, i) => [...s, colors[i]]), ["Passed", passed, "var(--good)"], ...(waiting.length ? [["Waiting to be tested", waiting.length, "var(--ink)"]] : [])];
     const next = {
       waiting: ["Read the test plan. Nothing runs until you approve it.", "Read the test plan", "#tests"],
       running: [`Tests are running: ${lab?.done} of ${lab?.total} ideas done.`, "Watch the tests", "#tests"],
       stopped: ["The tests stopped early. You can carry on where they left off.", "Go to the tests", "#tests"],
-      finished: [passed ? "At least one idea passed. Read its report. Next comes paper trading on live prices." : "Every new idea failed. The reports show why.", "Open the reports", "#report"],
+      finished: [passed ? "At least one idea passed. Read its report. A separate locked examination still requires approval." : "No idea qualified. See which checks failed.", "Review the run", "#insights"],
     }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "Open the practice desk", "#live"];
-    return {passed, tried: stages[0][1] && stages[0][1] + done.length, groups, next};
+    return {passed, tried: stages[0][1] + done.length, groups, next};
   }
   function start(fresh) {
     const {tried, groups, next: [line, label, href]} = summary();
@@ -164,7 +165,7 @@
       const again = lab.state === "stopped";
       box.replaceChildren(el("h2", {}, again ? `Stopped at ${lab.done} of ${lab.total}` : "The test plan"),
         el("p", {}, again ? lab.error || "Finished ideas are saved. Carrying on starts with the next one." :
-          "It uses 2017 to 2024 prices that earlier tests already looked at, so a pass here only earns a place in paper trading. The last two years stay locked. The list and rules cannot change after you approve them."),
+          "It uses 2017 to 2024 prices that earlier tests already looked at, so a pass here only qualifies for separately approved final validation. The last two years stay locked. The list and rules cannot change after you approve them."),
         el("p", {class: "dim"}, "The tests: " + lab.checks.join(", ") + "."),
         el("div", {class: "row"}, el("button", {type: "button", class: "button primary", on: {click: approve}}, again ? "Carry on" : "Approve and start the tests"),
           el("span", {class: "dim"}, "Plan " + lab.id.slice(0, 8))));
@@ -178,7 +179,7 @@
   function approve(event) {
     event.target.disabled = true;
     attempt(async () => {
-      data.lab = await call("lab/approve", {plan: data.lab.id});
+      data.lab = await call(data.lab.state === "stopped" ? "lab/resume" : "lab/approve", {plan: data.lab.id});
       watch();
     }).then(tests);
   }
@@ -189,6 +190,10 @@
     watching = setTimeout(async () => {
       data.lab = await call("lab/status").catch(() => data.lab);
       if (screen === "tests") tests();
+      if (screen === "insights") insights();
+      if (screen === "review" && data.lab?.state !== "running") autoReview();
+      if (screen === "system") queueSummary();
+      if (screen === "playback" && data.lab?.state === "finished") Historical.show(data.lab, call);
       if (screen === "overview") overview(false);
       if (screen === "start") start(false);
       watch();
@@ -200,8 +205,8 @@
     tally($("lab-count"), finished ? lab.ideas.filter(i => i.passed).length : lab?.total ?? 0);
     $("lab-line").textContent = finished ? `of ${lab.total} new ideas passed` : "new ideas, ready to test";
     const good = finished ? lab.ideas.filter(i => i.passed).length : 0;
-    $("lab-sub").textContent = finished ? `${good ? `${good} passed all ${lab.checks.length} tests. Next is paper trading on live prices.` : `None passed all ${lab.checks.length} tests.`} Solid green boxes passed, hollow red ones failed. Click a try to see why.` : "Every idea counts against us, so trying more makes passing harder.";
-    $("lab-filter").hidden = !finished;
+    $("lab-sub").textContent = finished ? `${good ? `${good} passed all ${lab.checks.length} tests. Final validation still requires separate approval.` : `None passed all ${lab.checks.length} tests.`} Solid green boxes passed, hollow red ones failed. Click a try to see why.` : "Every idea counts against us, so trying more makes passing harder.";
+    $("lab-filter").hidden = $("lab-insights").hidden = !finished;
     pressed($("lab-filter"), "show", wanted);
     plan();
     const shown = (lab?.ideas ?? []).filter(i => !finished || wanted === "all" || i.passed === (wanted === "passed"));
@@ -363,6 +368,40 @@
     else verdict.replaceChildren(el("b", {class: tone(card.result.r)}, `${card.result.r > 0 ? "+" : "−"}${Math.abs(card.result.r).toFixed(1)}R`), card.result.text + " That is before costs.");
     drawCard(open ? 1700 : 900);
   }
+  let reviewRequest = 0;
+  async function autoReview() {
+    const request = ++reviewRequest;
+    const status = $("rv-status"), issues = $("rv-issues"), note = $("rv-note");
+    status.textContent = "Checking saved signals…";
+    issues.hidden = true;
+    note.textContent = "";
+    $("rv-stats").replaceChildren();
+    if (!$("rv-manual").hidden && card) drawCard(0);
+    const result = await attempt(() => call("review/auto"));
+    if (request !== reviewRequest) return;
+    if (!result || result.state !== "finished" || result.run !== data.lab?.id) {
+      status.textContent = !result ? "Review unavailable" : result.state === "finished"
+        ? "Research run changed. Reload to review." : "Waiting for a completed research run";
+      return;
+    }
+    const groups = result.issues.length;
+    status.textContent = groups ? `${groups} finding${groups === 1 ? "" : "s"} in saved signals`
+      : result.checked ? "No signal mismatches found" : "No saved signals to check";
+    pairs($("rv-stats"), [["Ideas", result.ideas], ["Saved trades", count(result.trades)],
+      ["Unique signals", count(result.checked)], ["Flagged", count(result.flagged), groups ? "bad" : ""]]);
+    issues.hidden = !groups;
+    table(issues, ["Setup", "Finding", "Signals", "Example"], result.issues.map(i =>
+      row([i.name, i.reason, count(i.count), el("button", {type: "button", class: "button",
+        on: {click: () => replayIdea(i.key, i.index)}}, "Replay")])));
+    note.textContent = `Checks signal timing, direction, positive stop distance and available chart marks. Shared signals count once. Ideas without trades: ${result.empty}. Odds signals checked without original probabilities: ${result.partial}. Grades and personal ratings stay unchanged.`;
+  }
+  $("rv-toggle").onclick = () => {
+    const manual = $("rv-manual");
+    manual.hidden = !manual.hidden;
+    $("rv-toggle").setAttribute("aria-expanded", String(!manual.hidden));
+    $("rv-toggle").textContent = manual.hidden ? "Manual spot check" : "Hide manual review";
+    if (!manual.hidden) card ? drawCard(0) : nextCard();
+  };
   async function nextCard() {
     if (busy) return;
     busy = true;
@@ -390,7 +429,7 @@
   };
   $("rv-setup").onchange = nextCard;
   addEventListener("keydown", event => {
-    if (screen !== "review" || event.ctrlKey || event.metaKey || event.altKey || event.target.matches("select, input")) return;
+    if (screen !== "review" || $("rv-manual").hidden || event.ctrlKey || event.metaKey || event.altKey || event.target.matches("select, input")) return;
     const kind = {1: "correct", 2: "wrong", 3: "unsure"}[event.key];
     if (kind) mark(kind);
     else if (event.key.toLowerCase() === "n") nextCard();
@@ -430,7 +469,9 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const reports = {};
   let picked = "weekly";
+  let archiveRun = "", archiveList = [], reportRequest = 0;
   const openReport = key => {
+    archiveRun = "";
     picked = key;
     location.hash = "report";
   };
@@ -545,29 +586,48 @@
     paints.forEach(run => run());
   }
   async function report() {
-    const pick = $("rp-pick"), done = data.lab?.state === "finished" ? data.lab.ideas : [];
-    pick.replaceChildren(el("option", {value: "weekly"}, "Best weekly idea"), ...done.map(i => el("option", {value: i.key}, `${i.name}, ${i.reward}x`)));
+    const request = ++reportRequest;
+    const inventory = await attempt(() => call("archive/list"));
+    if (request !== reportRequest || screen !== "report") return;
+    archiveList = inventory?.runs ?? [];
+    const run = archiveList.find(r => r.run_id === archiveRun && r.available);
+    $("rp-run").replaceChildren(el("option", {value: ""}, "Current reports"), ...archiveList.map(r =>
+      el("option", {value: r.run_id, ...(!r.available ? {disabled: ""} : {})},
+        r.run_id.slice(0, 8) + (r.available ? " · " + r.reports + " saved reports" : " · grades unavailable"))));
+    $("rp-run").value = archiveRun = run?.run_id ?? "";
+    $("rp-source").textContent = run ? "Archived grades · Engine " + (run.engine.lab?.slice(0, 8) ?? "unknown") + " · Read only" : "";
+    const pick = $("rp-pick"), done = run ? run.grades : data.lab?.state === "finished" ? data.lab.ideas : [];
+    pick.replaceChildren(...(run ? [] : [el("option", {value: "weekly"}, "Best weekly idea")]), ...done.map(i => el("option", {value: i.key}, `${i.name}, ${i.reward}x`)));
+    if (!done.some(i => i.key === picked)) picked = run ? done[0].key : "weekly";
     pick.value = picked;
-    const wanted = picked, fresh = !reports[wanted];
+    $("rp-links").hidden = true;
+    const wanted = picked, cacheKey = archiveRun + "/" + picked, fresh = !reports[cacheKey];
     if (fresh) {
       $("rp-body").hidden = false;
       for (const id of ["word", "line", "rule", "strip", "numbers", "boxes", "why", "sections"]) $("rp-" + id).replaceChildren();
     }
     loading("report", fresh);
-    const r = reports[wanted] ??= await attempt(() => (wanted === "weekly" ? call("evidence/weekly") : call("lab/report", {key: wanted})));
-    if (wanted !== picked || screen !== "report") return;
+    const r = reports[cacheKey] ??= await attempt(() => run ? call("archive/report", {run: run.run_id, key: wanted}) :
+      wanted === "weekly" ? call("evidence/weekly") : call("lab/report", {key: wanted}));
+    if (request !== reportRequest || screen !== "report") return;
     loading("report", false);
     $("rp-body").hidden = !r;
     if (!r) return void ($("rp-line").textContent = "No finished report yet");
     const failed = r.checks.filter(c => !c.passed), few = failed.some(c => c.name === "Enough trades");
-    $("rp-word").textContent = !failed.length ? "Paper trade next" : few ? "Not enough trades" : "Failed";
+    $("rp-word").textContent = !failed.length ? "Development pass" : few ? "Not enough trades" : "Failed";
     $("rp-word").className = "word " + (failed.length ? few ? "" : "bad" : "good");
-    $("rp-line").textContent = !failed.length ? `It passed all ${r.checks.length} tests. That earns a try on live prices, not real money.` : `It failed ${failed.length} of ${r.checks.length} tests. It needs all of them.`;
+    $("rp-line").textContent = !failed.length ? `It passed all ${r.checks.length} tests. Final validation and real-time paper trading are still required.` : `It failed ${failed.length} of ${r.checks.length} tests. It needs all of them.`;
     $("rp-rule").textContent = r.name;
     $("rp-strip").replaceChildren(...[...failed, ...r.checks.filter(c => c.passed)].map(c => el("li", c.passed ? {} : {class: "no"}, el("span", {class: c.passed ? "good" : "bad"}, c.passed ? "Pass" : "Fail"), el("div", {}, el("b", {}, c.name), el("small", {}, c.detail)))));
+    $("rp-links").hidden = wanted === "weekly" || !!run;
+    $("rp-replay").disabled = !r.trades;
     boxes(r);
     story(r);
   }
+  $("rp-run").onchange = event => {
+    archiveRun = event.target.value;
+    report();
+  };
   $("rp-pick").onchange = event => {
     picked = event.target.value;
     report();
@@ -905,7 +965,26 @@
     return svg;
   }
 
+  async function queueSummary() {
+    const s = await attempt(() => call("overnight/summary"));
+    if (screen !== "system") return;
+    $("sy-opt").hidden = !s?.ready || !["running", "stopped"].includes(s.state);
+    $("sy-results").hidden = s?.state !== "finished";
+    $("sy-recover").checked = !!s?.recovery_enabled;
+    $("sy-summary").textContent = !s?.ready ? "Queue unavailable." :
+      `Plan ${s.plan.slice(0, 8)} · ${s.state} · ${s.completed} of ${s.total} complete` +
+      (s.state === "finished" ? ` · ${s.failed.length} failed · ${s.total - s.failed.length} passed` : "") +
+      (s.worker_error ? " · " + s.worker_error : "");
+  }
+  $("sy-recover").onchange = async event => {
+    const input = event.target;
+    input.disabled = true;
+    await attempt(() => call("overnight/recovery", {plan: data.lab.id, enabled: input.checked}));
+    input.disabled = false;
+    await queueSummary();
+  };
   async function system() {
+    queueSummary();
     loading("system", !data.system);
     data.system = await attempt(() => call("system/status")) ?? data.system;
     loading("system", false);
@@ -931,11 +1010,102 @@
     if (!s.jobs?.length) $("sy-jobs").replaceChildren(el("caption", {class: "dim"}, s.jobs ? "None saved." : "Windows did not answer."));
   }
 
+  // Only completed development logs feed the diagnostics. No setup is selected here.
+  let replayKey, replayIndex, insightKey, insightRun;
+  const replayIdea = (key, index = 0) => { replayKey = key; replayIndex = index; location.hash = "playback"; };
+  $("rp-replay").onclick = () => replayIdea(picked);
+  $("rp-insights").onclick = () => { insightKey = picked; location.hash = "insights"; };
+  $("in-pick").onchange = event => { insightKey = event.target.value; showRates(); };
+  $("in-replay").onclick = () => replayIdea(insightKey);
+  $("in-report").onclick = () => openReport(insightKey);
+
+  async function insights() {
+    const lab = data.lab, status = $("in-status");
+    $("in-body").hidden = true;
+    if (lab?.state !== "finished") {
+      status.textContent = lab ? "Insights appear when the current test plan finishes." : "Test status unavailable. Reopen the app to retry.";
+      return;
+    }
+    status.textContent = "Reading completed tests…";
+    if (insightRun?.run_id !== lab.id) insightRun = await attempt(() => call("lab/insights"));
+    if (screen !== "insights") return;
+    const run = insightRun;
+    if (!run?.ready || run.state !== "finished" || run.run_id !== lab.id) {
+      status.textContent = "Could not match the saved reports to this plan. Reopen the app to refresh.";
+      return;
+    }
+    status.textContent = "Plan " + lab.id.slice(0, 8) + " · Development history only. These diagnostics do not change the grades.";
+    const ideas = lab.ideas;
+    pairs($("in-counts"), [["Tested", count(ideas.length)], ["Positive net", count(ideas.filter(i => i.net > 0).length)],
+      ["Positive at higher costs", count(ideas.filter(i => i.checks[2]).length)], ["Passed all checks", count(ideas.filter(i => i.passed).length)]]);
+    $("in-findings").replaceChildren(...run.findings.filter(f => f.text).map(f => take(f.text)));
+    const survivors = ideas.filter(i => i.net > 0 && !i.passed);
+    if (survivors.length) {
+      $("in-findings").append(el("h2", {}, "Profitable ideas that fell short"),
+        ...survivors.map(i => el("p", {class: "take"}, el("button", {type: "button", class: "button",
+          on: {click: () => openReport(i.key)}}, i.name + " · " + i.reward + "×"), " ",
+          lab.checks.filter((_, j) => !i.checks[j]).join(" · "))));
+    }
+    $("in-checks").replaceChildren(...[...run.failure_tallies].sort((a,b) => b.count - a.count).map(f =>
+      el("div", {}, el("span", {}, f.reason), bold(count(f.count)),
+        el("div", {class: "meter", vars: {"--v": pct(f.count / ideas.length)}}, el("i")))));
+    const pick = $("in-pick");
+    pick.replaceChildren(...ideas.map(i => el("option", {value: i.key}, i.name + " · " + i.reward + "×")));
+    if (!ideas.some(i => i.key === insightKey)) insightKey = ideas[0]?.key;
+    pick.value = insightKey;
+    $("in-body").hidden = false;
+    showRates();
+    const audit = await attempt(() => call("lab/audit"));
+    if (!audit) return;
+    const spread = sample => sample.spread == null ? "unavailable" : sample.spread.toFixed(4) + " across " + sample.usable + " scores";
+    $("in-audit").replaceChildren(
+      take("Daily Sharpe dispersion was " + spread(audit.lab) + " for this plan and " + spread(audit.sweep) +
+        " for Big Search. The luck test counts earlier attempts but uses this plan’s dispersion. The windows differ."),
+      take("This plan compares two halves of reused history. A separate walk-forward study still needs 504 training sessions, a one-session gap and 63-session test windows."),
+      take("MNQ fees per side are $" + (audit.fee_cents / 100).toFixed(2) + " in the model and $" +
+        (audit.official_fee_cents / 100).toFixed(2) + " in Lucid’s commission table as checked on " + audit.checked + ". Spread and slippage are separate."),
+      ...audit.unresolved.map(text => take(text)));
+  }
+
+  function showRates() {
+    const rates = insightRun.conditional_rates.filter(r => r.idea_key === insightKey);
+    const periods = {morning: "09:30–11:30", midday: "11:31–13:30", afternoon: "13:31–close"};
+    rates.sort((a,b) => periods[a.time_of_day].localeCompare(periods[b.time_of_day]) || a.side.localeCompare(b.side));
+    const base = rates[0], cash = cents => (cents / 100).toLocaleString("en-US", {style: "currency", currency: "USD"});
+    $("in-replay").disabled = !base;
+    $("in-baseline").textContent = base ? "All trades · " + pct(base.baseline_rate) + " profitable · " +
+      cash(base.baseline_expectancy_cents) + " average net per trade. Compare each group with this baseline." : "No filled trades in this test.";
+    const range = (v, lo, hi) => el("span", {}, bold(pct(v)), el("small", {}, pct(lo) + "–" + pct(hi)));
+    table($("in-rates"), base ? ["Entry ET", "Side", "Trades", "Target first", "Stop", "Other", "Profitable", "Avg. net", "vs. all"] : [],
+      rates.map(r => row([periods[r.time_of_day], r.side, count(r.n), range(r.target_rate, r.target_low, r.target_high),
+        pct(r.stops / r.n), pct(r.other / r.n), range(r.rate, r.wilson_low, r.wilson_high),
+        [cash(r.expectancy_cents), tone(r.expectancy_cents)], cash(r.expectancy_cents - r.baseline_expectancy_cents)])));
+    const s = insightRun.scores[insightKey];
+    $("in-score").textContent = s?.n ? "Did time and direction improve target forecasts? On " + count(s.n) +
+      " trades after a 20-trade warmup, the Brier score was " + s.conditional.toFixed(4) + " versus " + s.baseline.toFixed(4) +
+      " using all prior trades. Lower is better. Each estimate uses only earlier trades, with small groups pulled toward the baseline. This is exploratory." :
+      "More than 20 trades are needed to compare forecasts.";
+    const bins = insightRun.calibration.find(c => c.idea_key === insightKey)?.bins;
+    const box = $("in-calibration");
+    box.replaceChildren();
+    if (bins?.length) {
+      const grid = el("table");
+      table(grid, ["Predicted profit chance", "Observed profitable", "Trades"], bins.map(b => row([pct(b.predicted), pct(b.observed), count(b.n)])));
+      box.append(el("h2", {}, "Saved odds model · profit calibration"), el("div", {class: "scroll"}, grid));
+    }
+  }
+
   // Screens and start
 
   const screens = {
-    start: () => start(true), overview: () => overview(true), ideas: () => ideas(true), tests, report, system, live: () => live(true), trades: () => trades(true), bots: () => bots(true),
-    review: () => (card ? drawCard(0) : nextCard()),
+    scout: () => Scout.show(call),
+    start: () => { start(true); Scout.launchSummary(call); }, overview: () => overview(true), ideas: () => ideas(true), tests, report, system, live: () => live(true), trades: () => trades(true), bots: () => bots(true),
+    insights,
+    playback: () => {
+      Historical.show(data.lab, call, replayKey, replayIndex);
+      replayKey = replayIndex = undefined;
+    },
+    review: autoReview,
     prop: () => {
       if (!data.firms) return;
       firm ??= data.firms.firms.find(f => f.paths.includes(data.firms.first));
@@ -945,6 +1115,7 @@
   };
   function show() {
     const name = location.hash.slice(1) || "start";
+    if (screen === "playback") Historical.hide();
     screen = screens[name] ? name : "overview";
     document.body.classList.toggle("starting", screen === "start");
     all("main")[0].inert = !ready && screen !== "start";

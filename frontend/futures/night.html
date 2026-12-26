@@ -6,7 +6,11 @@
 <title>Trading Research</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/night.css">
+<link rel="stylesheet" href="/historical.css">
+<link rel="stylesheet" href="/scout.css">
+<script defer src="/scout.js"></script>
 <script defer src="/charts.js"></script>
+<script defer src="/historical.js"></script>
 <script defer src="/night.js"></script>
 </head>
 <body>
@@ -21,6 +25,9 @@
       <a href="#tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/></svg>Tests</a>
       <a href="#review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Review</a>
       <a href="#report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h7"/></svg>Report</a>
+      <a href="#insights"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg>Insights</a>
+      <a href="#playback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4l12 8-12 8z"/></svg>Replay</a>
+      <a href="#scout"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>Scout</a>
     </div>
     <h2 id="nav-practice">Practice</h2>
     <div role="group" aria-labelledby="nav-practice">
@@ -34,7 +41,7 @@
       <a href="#system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg>System</a>
     </div>
   </nav>
-  <footer>Paper only. Live trading is off. <a href="/classic">Older tools</a></footer>
+  <footer>Paper only. Live trading is off.</footer>
 </header>
 <div class="page">
 <p id="alert" role="status" hidden></p>
@@ -45,6 +52,7 @@
   <div class="intro"><h1>Trading Research</h1><p><span id="st-line"></span><small>Paper only. Live trading is off.</small></p>
     <div class="controls"><a class="button primary" id="st-open" href="#overview">Open the app</a><a class="button" id="st-go" href="#tests"></a></div></div>
   <canvas id="st-ideas" data-h="300" aria-hidden="true"></canvas>
+  <section id="st-scout" class="scout-launch" aria-label="Scout overnight summary"></section>
 </section>
 
 <section id="overview" hidden>
@@ -76,12 +84,45 @@
   <h1 class="title">Tests</h1>
   <div class="hero"><b id="lab-count"></b><p><span id="lab-line"></span><small id="lab-sub"></small></p>
     <div class="pills end" id="lab-filter" role="group" aria-label="Show"><button type="button" data-show="all">All</button><button type="button" data-show="passed">Passed</button><button type="button" data-show="failed">Failed</button></div></div>
+  <a class="button" id="lab-insights" href="#insights" hidden>See the run summary and trade probabilities</a>
   <article class="sheet" id="plan"></article>
   <div id="lab-list"></div>
 </section>
 
+<section id="scout" hidden></section>
+<section id="playback" hidden></section>
+<section id="insights" hidden>
+  <h1>Research insights</h1>
+  <p id="in-status" role="status"></p>
+  <div id="in-body" class="sheet" hidden>
+    <dl class="numbers" id="in-counts"></dl>
+    <details class="cell"><summary>Validation and cost assumptions</summary><div id="in-audit"></div></details>
+    <div class="sheet wide">
+      <article class="cell"><h2>What happened</h2><div id="in-findings"></div></article>
+      <article class="cell"><h2>Failed checks</h2><small>One idea can fail several checks.</small><div id="in-checks"></div></article>
+    </div>
+    <article class="cell">
+      <header><h2>Trade probabilities</h2><select id="in-pick" aria-label="Select tested idea"></select></header>
+      <p id="in-baseline" class="take"></p>
+      <div class="scroll"><table id="in-rates"></table></div>
+      <p class="dim take">Entry times use New York time. Target, stop and other exits are mutually exclusive. A profitable exit can occur before the target. The 95% Wilson ranges assume independent trades and may be too narrow when trades cluster.</p>
+      <p class="take" id="in-score"></p>
+      <div id="in-calibration"></div>
+      <div class="controls"><button class="button primary" id="in-replay" type="button">Replay trades</button><button class="button" id="in-report" type="button">Full report</button></div>
+    </article>
+  </div>
+</section>
+
 <section id="review" hidden>
   <h1 class="title">Review</h1>
+  <article class="cell">
+    <div class="controls"><h2 id="rv-status" role="status">Checking saved signals…</h2>
+      <button type="button" class="button end" id="rv-toggle" aria-expanded="false" aria-controls="rv-manual">Manual spot check</button></div>
+    <dl class="numbers" id="rv-stats"></dl>
+    <div class="scroll"><table id="rv-issues" hidden aria-label="Grouped review findings"></table></div>
+    <p class="dim" id="rv-note"></p>
+  </article>
+  <div id="rv-manual" hidden>
   <div class="hero slim"><p><span id="rv-title"></span><small id="rv-rule"></small></p><label class="end">Setup <select id="rv-setup"></select></label></div>
   <div class="sheet side">
     <div class="cell"><canvas id="chart" data-h="560" data-fill role="img" aria-label="Price chart up to the signal"></canvas></div>
@@ -92,13 +133,17 @@
       <p class="dim">This checks that the bot sees the setup you mean. It says nothing about profit.</p>
     </div>
   </div>
+  </div>
 </section>
 
 <section id="report" hidden>
   <h1 class="title">Report</h1>
   <article class="cell" id="rp-top">
+    <div class="controls"><label>Research run <select id="rp-run"><option value="">Current reports</option></select></label>
+      <small id="rp-source"></small></div>
     <div class="hero"><b id="rp-word" class="word"></b><p><span id="rp-line"></span><small id="rp-rule"></small></p><label class="end">Idea <select id="rp-pick"></select></label></div>
     <ol class="checks" id="rp-strip" aria-label="Tests"></ol>
+    <div class="controls" id="rp-links" hidden><button class="button" type="button" id="rp-insights">Trade probabilities</button><button class="button" type="button" id="rp-replay">Replay trades</button></div>
   </article>
   <div id="rp-body">
     <dl class="numbers" id="rp-numbers"></dl>
@@ -162,6 +207,10 @@
 <section id="system" hidden>
   <h1 class="title">System</h1>
   <div class="hero"><p><span id="sy-line"></span><small id="sy-sub"></small></p></div>
+  <article class="sheet"><div class="cell"><h2>Overnight queue</h2><p class="take" id="sy-summary" role="status"></p>
+    <label id="sy-opt" hidden><input type="checkbox" id="sy-recover"> Resume this approved plan after a crash when the app reopens</label>
+    <p class="take dim">Recovery waits for a stale heartbeat and a stopped worker. Manually stopped or failed runs require review.</p>
+    <a id="sy-results" href="#insights" hidden>Read the completion summary</a></div></article>
   <article class="sheet"><div class="cell main"><h2>Before you leave it overnight</h2><ul class="ready" id="sy-ready"></ul></div></article>
   <article class="sheet"><div class="cell minor"><h2>What keeps going without you</h2><div class="scroll"><table id="sy-work"></table></div></div></article>
   <article class="sheet"><div class="cell minor"><h2>Windows jobs</h2><p class="dim">Saved in Task Scheduler. They run while you are signed in and never wake the PC.</p><div class="scroll"><table id="sy-jobs"></table></div></div></article>

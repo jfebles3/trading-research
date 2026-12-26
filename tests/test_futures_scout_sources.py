@@ -1,0 +1,77 @@
+"""Offline tests for bounded Scout source discovery and deterministic extraction."""
+import json
+from unittest import TestCase
+from unittest.mock import patch
+
+from trading_research.futures import scout, scout_sources
+
+
+class ScoutSourceTests(TestCase):
+    def test_extracts_only_explicit_supported_parameters(self):
+        text = ("MNQ futures: buy when close above 18000 points on 5-minute bars. "
+                "Use a stop loss of 12 ticks and take-profit target of 24 ticks.")
+        row = scout_sources.extract("Concrete MNQ setup", "https://example.test/setup", text)
+        self.assertIsNotNone(row["card"])
+        self.assertEqual(row["card"]["entry"]["side"], "long")
+        self.assertEqual(row["card"]["entry"]["conditions"][0], {
+            "field": "close", "operator": "gt", "value": 18000.0, "unit": "points", "timeframe": "5m",
+        })
+        self.assertEqual(row["card"]["stop"], {"type": "fixed", "value": 12.0, "unit": "ticks"})
+        self.assertEqual(row["card"]["exit"], {"type": "fixed_target", "value": 24.0, "unit": "ticks"})
+
+    def test_incomplete_and_unsupported_rules_do_not_become_cards(self):
+        partial = "MNQ futures: buy on momentum. Stop loss of 10 ticks and target 20 ticks."
+        self.assertIsNone(scout_sources.extract("A", "https://example.test/a", partial)["card"])
+        unsupported = "MNQ futures long close above prior high on 5-minute bars; stop 10 ticks; target 20 ticks."
+        self.assertIsNone(scout_sources.extract("B", "https://example.test/b", unsupported)["card"])
+
+    def test_extracts_range_threshold_with_explicit_interval(self):
+        text = "MNQ futures: buy when 5-minute range exceeds 20 points; stop 1 point; target 2 points."
+        card = scout_sources.extract("Range setup", "https://example.test/range", text)["card"]
+        self.assertEqual(card["entry"]["conditions"], [{
+            "field": "range", "operator": "gt", "value": 20.0, "unit": "points", "timeframe": "5m",
+        }])
+        self.assertEqual(card["stop"]["value"], 4.0)
+        self.assertEqual(card["exit"]["value"], 8.0)
+
+    def test_extracted_card_is_valid_scout_input_for_ohlc_scheduler(self):
+        text = "MNQ futures: short when close below 20000 on 15-minute bars, stop 2 points, target 3 points."
+        card = scout_sources.extract("Concrete short", "https://example.test/short", text)["card"]
+        self.assertTrue(card["data_available"])
+        self.assertEqual(card["entry"]["side"], "short")
+        self.assertEqual(card["stop"], {"type": "fixed", "value": 8.0, "unit": "ticks"})
+        self.assertEqual(card["exit"]["value"], 12.0)
+        saved = scout.add(card, self.directory)
+        self.assertEqual(saved["status"], "shortlist")
+
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = temporary.name
+
+    def test_discover_reads_multiple_public_sources_and_deduplicates(self):
+        rss = b'''<?xml version="1.0"?><rss><channel>
+          <item><title>Setup one</title><link>https://example.test/one</link><description>MNQ futures long close above 18000 on 5-minute bars.</description></item>
+          <item><title>Duplicate</title><link>https://example.test/one</link><description>Same</description></item>
+        </channel></rss>'''
+        api = json.dumps({"items": [{"full_name": "example/mnq", "html_url": "https://example.test/two",
+                                     "description": "No explicit trade rule."}]}).encode()
+        atom = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title>
+          <link href="https://example.test/three"/><summary>No rule.</summary></entry></feed>'''
+        html = b'<html><a href="/script/abc/">Idea</a></html>'
+        with patch.object(scout_sources, "_get", side_effect=[rss, api, atom, html]) as get:
+            found = scout_sources.discover(10)
+        self.assertEqual(get.call_count, 4)
+        self.assertEqual([row["url"] for row in found], ["https://example.test/one", "https://example.test/two",
+                                                         "https://example.test/three", "https://www.tradingview.com/script/abc/"])
+        self.assertIsNone(found[0]["card"])  # feed text lacks both explicit risk distances
+        self.assertNotIn("error", found[0])
+
+    def test_discover_limit_and_network_failure(self):
+        with self.assertRaises(ValueError):
+            scout_sources.discover(0)
+        with patch.object(scout_sources, "_get", side_effect=OSError("offline")):
+            rows = scout_sources.discover(2)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row.get("error") and row["card"] is None for row in rows))
