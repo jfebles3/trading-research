@@ -22,7 +22,10 @@ Install Python 3.11 or later on Windows and double-click [start.bat](start.bat).
 python -m trading_research.futures.server 8597
 ```
 
-The Live, Trades and Bots screens work right away on a made-up practice market. The searches need price history from [Databento](https://databento.com), which is paid and not included here.
+The Live, Trades and Bots screens work right away on a made-up practice market. Ideas lists everything the big search tried, and Tests and Report show the newer test plan.
+
+Tests you approve keep running after you close the window, as long as the PC stays awake. The System screen shows whether it will.
+ The searches need price history from [Databento](https://databento.com), which is paid and not included here.
 
 ## Add real price history
 

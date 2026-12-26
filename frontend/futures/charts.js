@@ -24,7 +24,10 @@ const Charts = (() => {
   // One animation per canvas; a new one replaces the old one.
   const running = new Map(), last = new Map();
   function frame(canvas) {
-    const w = canvas.clientWidth, h = Math.min(+canvas.dataset.h, Math.max(230, Math.round(w * 1.1))), d = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, d = window.devicePixelRatio || 1;
+    let h = Math.min(+canvas.dataset.h, Math.max(230, Math.round(w * 1.1)));
+    // data-fill: reach down to the bottom of the window, never shorter than data-h
+    if ("fill" in canvas.dataset && innerWidth > 1260) h = Math.max(h, Math.round(innerHeight - canvas.getBoundingClientRect().top - scrollY - 54));
     if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d) || !canvas.style.height) {
       canvas.width = Math.round(w * d);
       canvas.height = Math.round(h * d);
@@ -33,7 +36,7 @@ const Charts = (() => {
     const g = canvas.getContext("2d");
     g.setTransform(d, 0, 0, d, 0, 0);
     g.clearRect(0, 0, w, h);
-    g.font = '12px "Plex Mono", monospace';
+    g.font = '500 12.5px "Plex Sans", sans-serif';
     return [g, w, h];
   }
   function paint(canvas, draw, ms = 0) {
@@ -76,12 +79,6 @@ const Charts = (() => {
     line(g, [[x1, y1], [x2, y2]]);
     g.setLineDash([]);
   }
-  function glow(g, color, size, draw) {
-    g.shadowColor = color;
-    g.shadowBlur = size;
-    draw();
-    g.shadowBlur = 0;
-  }
   const dot = (g, x, y, r) => {
     g.beginPath();
     g.arc(x, y, r, 0, 7);
@@ -89,25 +86,50 @@ const Charts = (() => {
   };
 
   function area(g, values, x, y, base, color) {
-    const fill = g.createLinearGradient(0, Math.min(...values.map(y)), 0, base);
-    fill.addColorStop(0, color + "55");
-    fill.addColorStop(1, color + "05");
-    g.fillStyle = fill;
+    g.fillStyle = color + "1c";
     g.beginPath();
     g.moveTo(x(0), base);
     values.forEach((v, i) => g.lineTo(x(i), y(v)));
     g.lineTo(x(values.length - 1), base);
     g.fill();
     g.strokeStyle = color;
-    g.lineWidth = 2.2;
+    g.lineWidth = 2;
     g.lineJoin = "round";
-    glow(g, color, 16, () => line(g, values.map((v, i) => [x(i), y(v)])));
+    line(g, values.map((v, i) => [x(i), y(v)]));
   }
 
-  // Running profit. split marks where the later half begins.
-  function curve(values, {split = null, labels = [], plain = false} = {}) {
+  // Round numbers for a few faint lines across a chart.
+  function rungs(lo, hi) {
+    const raw = (hi - lo) / 4 || 1, size = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(s => s * size >= raw) * size, out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(Math.round(v));
+    return out;
+  }
+  function scale(g, lo, hi, y, wide, w, skip = []) {
+    for (const v of rungs(lo, hi)) {
+      g.fillStyle = "#ffffff0d";
+      g.fillRect(0, y(v), wide, 1);
+      if (!skip.some(s => Math.abs(y(s) - y(v)) < 15)) say(g, usd(v), w, y(v) + 4, "right");
+    }
+  }
+  function years(g, ticks, x, h) {
+    let before = -99;
+    for (const [i, label] of ticks) {
+      if (x(i) - before < 52) continue;
+      before = x(i);
+      say(g, label, x(i), h - 4);
+    }
+  }
+  function cross(g, x, y, foot, color) {
+    g.fillStyle = "#ffffff40";
+    g.fillRect(x, 0, 1, foot);
+    g.fillStyle = color;
+    dot(g, x, y, 4.5);
+  }
+
+  // Running profit. split marks where the later half begins, ticks are [position, label], pick is the point under the mouse.
+  function curve(values, {split = null, ticks = [], plain = false, pick = null} = {}) {
     return (g, w, h, k) => {
-      const right = plain ? 0 : 66, hi = Math.max(...values, 1), lo = Math.min(...values, 0), foot = plain ? 4 : 26;
+      const right = plain ? 0 : 70, hi = Math.max(...values, 1), lo = Math.min(...values, 0), foot = plain ? 4 : 26;
       const x = i => i / Math.max(1, values.length - 1) * (w - right), y = v => 10 + (hi - v) / (hi - lo || 1) * (h - foot - 14);
       const color = css("--accent"), n = Math.max(2, Math.ceil(values.length * k));
       if (split) {
@@ -115,66 +137,87 @@ const Charts = (() => {
         g.fillRect(x(split), 0, w - right - x(split), h - foot);
         say(g, "Later years", x(split) + 10, 18);
       }
+      const end = values.at(-1);
+      if (!plain) scale(g, lo, hi, y, w - right, w, [end]);
       dash(g, 0, y(0), w - right, y(0), "--dim");
       area(g, values.slice(0, n), x, y, y(0), color);
       if (plain) return;
-      say(g, "$0", w, y(0) + 4, "right");
-      if (y(0) - y(hi) > 18) say(g, usd(hi), w, y(hi) + 6, "right", "--ink");
-      if (y(lo) - y(0) > 18) say(g, usd(lo), w, y(lo) + 4, "right", "--ink");
-      if (labels.length) {
-        say(g, labels[0], 0, h - 4);
-        say(g, labels[1], w - right, h - 4, "right");
-      }
+      if (k === 1) say(g, usd(end), w, y(end) + 4, "right", "--ink");
+      years(g, ticks, x, h);
+      if (pick != null) cross(g, x(pick), y(values[pick]), h - foot, color);
     };
   }
 
-  // Overview: every idea travels until the test that stopped it.
-  function race(stages, waiting) {
-    // stages: [label, how many got this far]. waiting: family colors of ideas not run yet.
-    let ready = null;
+  // How far below its best point the account sat. limits are [dollars, label].
+  function under(values, limits, {ticks = [], pick = null} = {}) {
     return (g, w, h, k) => {
-      const count = stages.length - 1, left = 118, gap = (w - left - 40) / count, gate = i => left + gap * i + gap * .62, mid = h / 2 + 12;
-      if (!ready || ready.w !== w) {
-        const rnd = random(7), bell = () => (rnd() + rnd() + rnd() + rnd() - 2) / 2;
-        const dots = [];
-        for (let s = 0; s < count; s++) {
-          const lost = stages[s][1] - stages[s + 1][1];
-          const spread = clamp(Math.sqrt(lost) * 2.6, 10, h * .44);
-          for (let n = 0; n < lost; n++) {
-            const back = Math.abs(bell()) * clamp(Math.sqrt(lost) * 5.4, 16, gap * .92) + 9;
-            dots.push([gate(s) - back, mid + bell() * spread * 1.25, s, rnd()]);
-          }
+      const right = 70, foot = 26, lo = Math.min(...values, ...limits.map(l => -l[0])) * 1.08 || -1;
+      const x = i => i / Math.max(1, values.length - 1) * (w - right), y = v => 8 + v / lo * (h - foot - 12);
+      const n = Math.max(2, Math.ceil(values.length * k)), color = css("--dim");
+      scale(g, lo, 0, y, w - right, w, limits.map(l => -l[0]));
+      g.fillStyle = color + "38";
+      g.beginPath();
+      g.moveTo(0, y(0));
+      values.slice(0, n).forEach((v, i) => g.lineTo(x(i), y(v)));
+      g.lineTo(x(Math.min(n, values.length) - 1), y(0));
+      g.fill();
+      g.strokeStyle = color;
+      g.lineWidth = 1.4;
+      line(g, values.slice(0, n).map((v, i) => [x(i), y(v)]));
+      for (const [v, label] of limits) {
+        dash(g, 0, y(-v), w - right, y(-v), "--bad");
+        say(g, usd(-v), w, y(-v) + 4, "right", "--ink");
+        say(g, label, 4, y(-v) - 6, "left", "--ink");
+      }
+      years(g, ticks, x, h);
+      if (pick != null) cross(g, x(pick), y(values[pick]), h - foot, css("--ink"));
+    };
+  }
+
+  // Every bot on one scale. The picked one is lit, the rest stay gray.
+  function compare(lines, picked) {
+    return (g, w, h, k) => {
+      const every = lines.flatMap(l => l.values), hi = Math.max(...every, 1), lo = Math.min(...every, 0), most = Math.max(2, ...lines.map(l => l.values.length));
+      const right = 70, foot = 26, x = i => i / (most - 1) * (w - right), y = v => 12 + (hi - v) / (hi - lo) * (h - foot - 18);
+      const lit = lines.find(l => l.key === picked), end = lit?.values.at(-1);
+      scale(g, lo, hi, y, w - right, w, lit ? [end] : []);
+      dash(g, 0, y(0), w - right, y(0), "--dim");
+      for (const l of [...lines.filter(l => l !== lit), ...(lit ? [lit] : [])]) {
+        const shown = l.values.slice(0, Math.max(2, Math.ceil(l.values.length * k))), last = shown.length - 1;
+        g.strokeStyle = g.fillStyle = css(l === lit ? "--accent" : "--dim");
+        g.globalAlpha = l === lit ? 1 : .45;
+        g.lineWidth = l === lit ? 2.4 : 1.3;
+        line(g, shown.map((v, i) => [x(i), y(v)]));
+        dot(g, x(last), y(shown[last]), l === lit ? 4.5 : 2.5);
+        g.globalAlpha = 1;
+      }
+      if (lit) {
+        const at = x(lit.values.length - 1), size = g.measureText(lit.name).width, left = at + 10 + size > w - right - 4, ty = clamp(y(end) - 14, 14, h - foot);
+        g.fillStyle = css("--panel");
+        g.fillRect(left ? at - 14 - size : at + 6, ty - 13, size + 8, 18);
+        say(g, usd(end), w, y(end) + 4, "right", "--ink");
+        say(g, lit.name, at + (left ? -10 : 10), ty, left ? "right" : "left", "--ink");
+      }
+      say(g, "First trade", 0, h - 4);
+      say(g, `Trade ${most - 1}`, w - right, h - 4, "right");
+    };
+  }
+
+  // Overview: one square per idea. They all start lit and go out at the test that stopped them.
+  const steps = n => Array.from({length: n}, (_, i) => mix("#313b42", css("--accent"), i / Math.max(1, n - 1)));
+  function squares(counts) {
+    // counts: ideas stopped at each of the four tests, then passed, then not run yet.
+    const total = counts.reduce((a, b) => a + b, 0), rnd = random(7), late = Array.from({length: total}, rnd);
+    return (g, w, h, k) => {
+      const rows = Math.max(1, Math.floor(h / Math.sqrt(w * h / total))), size = w / Math.ceil(total / rows), tall = h / rows, lit = css("--accent");
+      const colors = [...steps(4), css("--good"), css("--ink")];
+      let i = 0;
+      counts.forEach((n, stage) => {
+        for (const end = i + n; i < end; i++) {
+          g.fillStyle = stage > 3 || k * 4.4 > stage + late[i] ? colors[stage] : lit;
+          g.fillRect(Math.floor(i / rows) * size, i % rows * tall, size * .78, tall * .78);
         }
-        ready = {w, dots};
-      }
-      const accent = css("--accent"), cold = css("--continuation"), size = clamp(w / 700, 1.2, 2);
-      const colors = stages.map((_, s) => mix("#3a4156", accent, s / Math.max(1, count - 1)));
-      for (const [tx, ty, s, late] of ready.dots) {
-        const t = clamp(k * 1.7 - late * .7, 0, 1), px = 20 + (tx - 20) * t, py = mid + (ty - mid) * (.25 + .75 * t);
-        g.fillStyle = colors[s];
-        g.globalAlpha = s ? .95 : .3 + late * .55;
-        const r = size + s * 1.1;
-        if (s > 1) glow(g, accent, 14, () => dot(g, px, py, r));
-        else g.fillRect(px - r / 2, py - r / 2, r, r);
-      }
-      g.globalAlpha = 1;
-      for (let i = 0; i < count; i++) {
-        const x = gate(i), beam = g.createLinearGradient(0, 34, 0, h);
-        beam.addColorStop(0, cold + "00");
-        beam.addColorStop(.5, i === count - 1 ? accent : cold);
-        beam.addColorStop(1, cold + "00");
-        g.fillStyle = beam;
-        glow(g, i === count - 1 ? accent : cold, 20, () => g.fillRect(x - 1, 34, 2, h - 40));
-        if (gap > 110) say(g, stages[i + 1][0], x, 20, "center", "--ink");
-      }
-      waiting.forEach((color, i) => {
-        const rows = 10, x = 18 + Math.floor(i / rows) * 19, y = mid + (i % rows - (rows - 1) / 2) * 24;
-        g.fillStyle = color;
-        g.globalAlpha = k;
-        glow(g, color, 12, () => dot(g, x, y, 4));
       });
-      g.globalAlpha = 1;
-      if (waiting.length) say(g, `${waiting.length} new, waiting`, 8, h - 8, "left", "--ink");
     };
   }
 
@@ -190,8 +233,8 @@ const Charts = (() => {
     const top = Math.max(...nets.filter(v => v != null), 1), low = Math.min(...nets.filter(v => v != null), -1);
     let points = [];
     const draw = (g, w, h, k) => {
-      const a = view.turn, cos = Math.cos(a), sin = Math.sin(a), tilt = .5, wide = Math.min(w * .5, h * .78), tall = wide * .6;
-      const accent = css("--accent"), deep = "#1b2740", mud = "#3d5a86";
+      const a = view.turn, cos = Math.cos(a), sin = Math.sin(a), tilt = .62, wide = Math.min(w * .5, h * .78), tall = wide * .75;
+      const accent = css("--accent"), deep = "#0c0f11";
       const place = (r, c, v) => {
         const x = (r / (R - 1) - .5) * 1.7, z = c / (C - 1) - .5, X = x * cos - z * sin, Z = x * sin + z * cos;
         const up = v > 0 ? v / top * .62 : v / -low * .5;
@@ -204,30 +247,37 @@ const Charts = (() => {
         quads.push([p, p[0][2] + p[2][2], (grid[p[0][3]][p[0][4]] + grid[p[2][3]][p[2][4]] + grid[p[1][3]][p[1][4]] + grid[p[3][3]][p[3][4]]) / 4]);
       }
       quads.sort((a, b) => a[1] - b[1]);
-      for (const [p, , v] of quads) {
+      const face = ([p, , v]) => {
         const t = v > 0 ? clamp(v / top * 2.4, .25, 1) : 0;
-        g.fillStyle = v > 0 ? mix(mud, accent, t) : mix(mud, deep, clamp(v / low * 1.5, 0, 1));
-        g.strokeStyle = v > 0 ? accent + "aa" : "#7fa6dc22";
+        g.fillStyle = v > 0 ? mix("#5d7480", accent, t) : mix("#232b31", deep, clamp(v / low * 1.5, 0, 1));
+        g.strokeStyle = v > 0 ? accent + "cc" : "#ffffff0d";
         g.lineWidth = .6;
         g.beginPath();
         p.forEach((q, i) => g[i ? "lineTo" : "moveTo"](q[0], q[1]));
         g.closePath();
         g.fill();
         g.stroke();
-      }
-      // The water line: zero profit.
-      g.strokeStyle = css("--continuation") + "99";
-      g.fillStyle = css("--continuation") + "14";
-      g.lineWidth = 1;
+      };
+      // Losing ground first, then the flat $0 plane over it, then the profitable peaks on top.
+      quads.filter(q => q[2] <= 0).forEach(face);
+      const corners = [[0, 0], [R - 1, 0], [R - 1, C - 1], [0, C - 1]].map(([r, c]) => place(r, c, 0));
+      g.strokeStyle = css("--ink") + "bb";
+      g.fillStyle = css("--ink") + "2e";
+      g.lineWidth = 1.5;
       g.beginPath();
-      [[0, 0], [R - 1, 0], [R - 1, C - 1], [0, C - 1]].forEach(([r, c], i) => g[i ? "lineTo" : "moveTo"](...place(r, c, 0).slice(0, 2)));
+      corners.forEach((q, i) => g[i ? "lineTo" : "moveTo"](q[0], q[1]));
       g.closePath();
       g.fill();
       g.stroke();
+      quads.filter(q => q[2] > 0).forEach(face);
+      const edge = corners.reduce((m, q) => (q[0] < m[0] ? q : m));
+      g.font = "600 15px 'Plex Sans', sans-serif";
+      g.fillStyle = css("--ink");
+      g.fillText("$0", edge[0] + 12, edge[1] - 2);
       if (view.pick) {
         const hit = points.flat().find(q => q[3] === view.pick[0] && q[4] === view.pick[1]);
         g.fillStyle = css("--ink");
-        glow(g, accent, 18, () => dot(g, hit[0], hit[1], 5));
+        dot(g, hit[0], hit[1], 5);
       }
     };
     draw.near = (x, y) => {
@@ -242,7 +292,7 @@ const Charts = (() => {
   }
 
   // Candles with the setup drawn on top. bars are [open, high, low, close] in quarter points.
-  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], color, fade = 0}) {
+  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], fade = 0, last = false}) {
     return (g, w, h, k) => {
       const right = 78, foot = 24, end = Math.max(to ?? bars.length, from + 30), slot = (w - right) / (end - from), shown = bars.slice(from, end);
       if (!shown.length) return;
@@ -253,24 +303,31 @@ const Charts = (() => {
       hi += pad;
       lo -= pad;
       const y = v => 6 + (hi - v) / (hi - lo) * (h - foot - 10), price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
-      const step = [20, 40, 100, 200, 400, 1000, 2000, 4000].find(s => (hi - lo) / s < 7) ?? 8000;
+      const close = last ? shown.at(-1)[3] : null, step = [20, 40, 100, 200, 400, 1000, 2000, 4000].find(s => (hi - lo) / s < 7) ?? 8000;
       for (let v = Math.ceil(lo / step) * step; v < hi; v += step) {
         g.fillStyle = "#ffffff0a";
         g.fillRect(0, y(v), w - right, 1);
-        if (!lines.some(l => Math.abs(y(l.price) - y(v)) < 15)) say(g, price(v), w, y(v) + 4, "right");
+        if (!lines.some(l => Math.abs(y(l.price) - y(v)) < 15) && !(close != null && Math.abs(y(close) - y(v)) < 15)) say(g, price(v), w, y(v) + 4, "right");
       }
       for (let m = Math.ceil(from / 30) * 30; m < end; m += 30) {
         const clock = 570 + m;
         if (x(m) > 24 && x(m) < w - right - 20 && (slot > 2 || m % 60 === 30)) say(g, `${Math.floor(clock / 60) > 12 ? Math.floor(clock / 60) - 12 : Math.floor(clock / 60)}:${String(clock % 60).padStart(2, "0")}`, x(m), h - 4, "center");
       }
+      // A panel-colored backing keeps a label readable where it crosses candles.
+      const tag = (text, tx, ty, align, color) => {
+        const half = g.measureText(text).width;
+        g.fillStyle = css("--panel") + "e6";
+        g.fillRect(align === "right" ? tx - half - 3 : align === "center" ? tx - half / 2 - 3 : tx - 3, ty - 12, half + 6, 16);
+        say(g, text, tx, ty, align, color);
+      };
       for (const [label, v] of levels) {
         if (v == null || v > hi || v < lo) continue;
         g.globalAlpha = .55;
         dash(g, 0, y(v), w - right, y(v), "--dim");
         g.globalAlpha = 1;
-        say(g, label, 4, y(v) - 5);
+        tag(label, 4, y(v) - 5, "left", "--dim");
       }
-      const tone = color || css("--accent");
+      const tone = css("--accent");
       for (const [kind, label, a, b, low, high] of marks) {
         const x1 = Math.max(0, x(Math.max(a, from)) - slot / 2), x2 = x(Math.min(b, end)) + slot / 2;
         if (kind === "zone") {
@@ -284,7 +341,7 @@ const Charts = (() => {
         } else if (kind === "line") {
           g.strokeStyle = tone;
           g.lineWidth = 1.6;
-          glow(g, tone, 10, () => line(g, [[x1, y(low)], [x1 + (x2 - x1) * k, y(low)]]));
+          line(g, [[x1, y(low)], [x1 + (x2 - x1) * k, y(low)]]);
         }
       }
       const n = Math.ceil(shown.length * (fade ? 1 : k)), body = Math.max(1, slot * .62);
@@ -293,7 +350,7 @@ const Charts = (() => {
         const late = fade && from + i > at ? clamp((k * (shown.length - (at - from)) - (from + i - at)) / 3, 0, 1) : 1;
         if (!late) break;
         g.globalAlpha = late;
-        g.fillStyle = rise ? "#e9e7e0" : "#6d7690";
+        g.fillStyle = rise ? "#eef4f7" : "#65727b";
         g.fillRect(cx - .5, y(up), 1, y(down) - y(up));
         g.fillRect(cx - body / 2, y(Math.max(o, c)), body, Math.max(1, y(Math.min(o, c)) - y(Math.max(o, c))));
       }
@@ -302,11 +359,11 @@ const Charts = (() => {
         const at = clamp(x(Math.max(a, from)), 6, w - right - 110), above = side < 0;
         if (kind === "point") {
           g.fillStyle = tone;
-          glow(g, tone, 14, () => dot(g, x(a), y(above ? high : low) + (above ? -9 : 9), 4));
+          dot(g, x(a), y(above ? high : low) + (above ? -9 : 9), 4);
         }
         const ty = kind === "zone" ? y(high) - 7 : kind === "line" ? y(low) - 7 : y(above ? high : low) + (above ? -18 : 25);
         g.globalAlpha = k;
-        say(g, label, at, clamp(ty, 14, h - foot - 4), "left", "--ink");
+        tag(label, at, clamp(ty, 14, h - foot - 4), "left", "--ink");
         g.globalAlpha = 1;
       }
       for (const {price: v, label, color: c, start = from} of lines) {
@@ -321,97 +378,94 @@ const Charts = (() => {
         g.roundRect(w - right + 6, y(v) - 10, right - 6, 20, 5);
         g.fill();
         say(g, price(v), w - 5, y(v) + 4, "right", "--bg");
-        say(g, label, w - right - 6, y(v) - 6, "right", "--ink");
+        tag(label, w - right - 6, y(v) - 6, "right", "--ink");
       }
-    };
-  }
-
-  // Where the account sits between failing and passing.
-  function gauge({balance, floor, target}) {
-    return (g, w, h, k) => {
-      const lo = Math.min(floor, -200000) * 1.05, hi = Math.max(target, balance) * 1.05, y = v => 12 + (hi - v) / (hi - lo) * (h - 24), wide = 64;
-      g.fillStyle = "#ffffff0a";
-      g.beginPath();
-      g.roundRect(0, y(target), wide, y(floor) - y(target), 12);
-      g.fill();
-      const color = css("--accent"), now = floor + (balance - floor) * k, fill = g.createLinearGradient(0, y(now), 0, y(floor));
-      fill.addColorStop(0, color);
-      fill.addColorStop(1, color + "22");
-      g.fillStyle = fill;
-      glow(g, color, 22, () => {
+      if (close != null) {
+        // Tag at the last close; nudged clear of the setup tags, with a tick back to the true price.
+        let ty = y(close);
+        for (const l of [...lines].sort((a, b) => Math.abs(y(a.price) - ty) - Math.abs(y(b.price) - ty))) if (Math.abs(y(l.price) - ty) < 23) ty = y(l.price) + (ty >= y(l.price) ? 23 : -23);
+        ty = clamp(ty, 11, h - foot - 11);
+        g.globalAlpha = .55;
+        g.strokeStyle = tone;
+        g.lineWidth = 1;
+        line(g, [[x(from + shown.length - 1) + slot / 2, y(close)], [w - right, y(close)], [w - right + 6, ty]]);
+        g.globalAlpha = 1;
+        g.fillStyle = tone;
         g.beginPath();
-        g.roundRect(0, y(now), wide, Math.max(2, y(floor) - y(now)), 12);
+        g.roundRect(w - right + 6, ty - 10, right - 6, 20, 5);
         g.fill();
-      });
-      const spots = [[target, "Pass at " + usd(target / 100), "--good"], [balance, "Now " + money(balance / 100), "--ink"], [floor, "Fail at " + usd(floor / 100), "--bad"]];
-      let before = -99;
-      for (const [v, label, tone] of spots) {
-        const at = Math.max(y(v), before + 18);
-        before = at;
-        g.fillStyle = css(tone);
-        g.fillRect(wide + 8, y(v) - 1, 14, 2);
-        g.font = '14px "Plex Sans", sans-serif';
-        say(g, label, wide + 32, at + 5, "left", "--ink");
+        say(g, price(close), w - 5, ty + 4, "right", "--on");
       }
     };
   }
 
+  // Many accounts at once: faint paths, a band holding 8 in 10 of them each day and the middle one.
+  // An account that already ended keeps its last value, so the band always counts every account.
   function fan(paths, [target, floor]) {
+    const days = 60, spread = Array.from({length: days + 1}, (_, d) => paths.map(p => p.path[Math.min(d, p.path.length - 1)]).sort((a, b) => a - b));
+    const at = (v, q) => v[Math.round((v.length - 1) * q)];
     return (g, w, h, k) => {
-      const right = 70, days = 60, hi = target * 1.14, lo = floor * 1.12, x = d => d / days * (w - right), y = v => 8 + (hi - clamp(v, lo, hi)) / (hi - lo) * (h - 34);
-      const n = days * k, tone = {passed: css("--good"), failed: css("--bad"), open: css("--dim")};
-      g.lineWidth = 1.1;
-      for (const {path, end} of paths) {
-        const last = path.length - 1, stop = Math.min(last, Math.floor(n)), done = stop === last;
-        g.strokeStyle = done ? tone[end] : tone.open;
-        g.globalAlpha = done && end !== "open" ? .34 : .2;
-        line(g, path.slice(0, stop + 1).map((v, i) => [x(i), y(v)]));
-        if (done && end !== "open") {
-          g.globalAlpha = 1;
-          g.fillStyle = tone[end];
-          glow(g, tone[end], 10, () => dot(g, x(last), y(path[last]), 2.4));
-        }
-      }
+      const right = 70, hi = target * 1.14, lo = floor * 1.12, x = d => d / days * (w - right), y = v => 8 + (hi - clamp(v, lo, hi)) / (hi - lo) * (h - 34);
+      const n = days * k, tone = {passed: css("--good"), failed: css("--bad"), open: css("--dim")}, upto = Math.min(days, Math.ceil(n));
+      const days0 = Array.from({length: upto + 1}, (_, d) => d);
+      g.strokeStyle = css("--ink");
+      g.lineWidth = 1;
+      g.globalAlpha = .06;
+      for (const {path} of paths) line(g, path.slice(0, Math.floor(n) + 1).map((v, i) => [x(i), y(v)]));
       g.globalAlpha = 1;
+      g.fillStyle = css("--accent") + "38";
+      g.beginPath();
+      days0.forEach(d => g.lineTo(x(d), y(at(spread[d], .9))));
+      [...days0].reverse().forEach(d => g.lineTo(x(d), y(at(spread[d], .1))));
+      g.fill();
+      g.strokeStyle = css("--accent");
+      g.lineWidth = 2.4;
+      g.lineJoin = "round";
+      line(g, days0.map(d => [x(d), y(at(spread[d], .5))]));
       dash(g, 0, y(target), w - right, y(target), "--good");
       dash(g, 0, y(floor), w - right, y(floor), "--bad");
+      for (const {path, end} of paths) {
+        const last = path.length - 1;
+        if (last > n) continue;
+        g.fillStyle = g.strokeStyle = tone[end];
+        g.lineWidth = 1.4;
+        if (end === "open") { g.beginPath(); g.arc(x(last), y(path[last]), 2.6, 0, 7); g.stroke(); }
+        else dot(g, x(last), y(path[last]), 3.2);
+      }
       say(g, money(target), w, y(target) + 4, "right", "--ink");
       say(g, money(floor), w, y(floor) + 4, "right", "--ink");
-      say(g, "Pass", 2, y(target) - 7, "left", "--ink");
-      say(g, w < 480 ? "Loss limit, day 1" : "Loss limit on day 1. It moves up as the account grows.", 2, y(floor) + 17);
+      say(g, "Pass line", 2, y(target) - 7, "left", "--good");
+      say(g, w < 480 ? "Loss limit, day 1" : "Loss limit on day 1. It moves up as the account grows.", 2, y(floor) + 17, "left", "--bad");
       say(g, "Day 60", w - right, h - 2, "right");
     };
   }
 
   function results(nets, pick = null) {
     return (g, w, h, k) => {
-      const top = Math.max(...nets.map(Math.abs), 1), mid = h / 2, slot = Math.min(48, w / nets.length), body = Math.max(1.5, slot * .7);
+      const right = 70, top = Math.max(...nets.map(Math.abs), 1), mid = h / 2, slot = (w - right) / nets.length, body = clamp(slot * .7, 1.5, 28);
       g.fillStyle = css("--line");
-      g.fillRect(0, mid, w, 1);
+      g.fillRect(0, mid, w - right, 1);
       nets.forEach((v, i) => {
         const t = clamp(k * 1.6 - i / nets.length * .6, 0, 1), tall = Math.abs(v) / top * (mid - 12) * t, tone = css(v < 0 ? "--bad" : "--good");
         g.fillStyle = tone;
         g.globalAlpha = pick == null || pick === i ? 1 : .35;
-        const bar = () => {
-          g.beginPath();
-          g.roundRect(i * slot + 1, v < 0 ? mid + 1 : mid - tall, body, Math.max(1, tall), 3);
-          g.fill();
-        };
-        pick === i ? glow(g, tone, 16, bar) : bar();
+        g.beginPath();
+        g.roundRect(i * slot + (slot - body) / 2, v < 0 ? mid + 1 : mid - tall, body, Math.max(1, tall), 3);
+        g.fill();
       });
       g.globalAlpha = 1;
     };
   }
 
   // One picture for each test on the Report screen.
-  function histogram(values, {mark = null, label = "", limit = false} = {}) {
+  function histogram(values, {mark = null, label = "", limit = false, even = false, format = usd} = {}) {
     return (g, w, h, k) => {
       const lo = Math.min(...values, mark ?? Infinity, limit ? 0 : Infinity), hi = Math.max(...values, mark ?? -Infinity), pad = (hi - lo) * .04 || 1;
       const n = 40, bins = Array(n).fill(0), x = v => (v - lo + pad) / (hi - lo + 2 * pad) * w, floor = h - 22, slot = w / n;
       for (const v of values) bins[clamp(Math.floor(x(v) / slot), 0, n - 1)]++;
       const most = Math.max(...bins);
       bins.forEach((c, i) => {
-        const tall = c / most * (floor - 24) * k, over = mark != null && (i + .5) * slot > x(mark);
+        const tall = c / most * (floor - 24) * k, over = !even && mark != null && (i + .5) * slot > x(mark);
         g.fillStyle = css(over ? (limit ? "--bad" : "--good") : "--accent");
         g.globalAlpha = .85;
         g.beginPath();
@@ -421,10 +475,11 @@ const Charts = (() => {
       g.globalAlpha = 1;
       if (mark != null) {
         dash(g, x(mark), 18, x(mark), floor, limit ? "--bad" : "--ink");
-        say(g, label, clamp(x(mark), 60, w - 60), 11, "center", "--ink");
+        const half = label.length * 3.8;
+        say(g, label, clamp(x(mark), half, w - half), 11, "center", "--ink");
       }
-      say(g, usd(lo), 0, h - 4);
-      say(g, usd(hi), w, h - 4, "right");
+      say(g, format(lo), 0, h - 4);
+      say(g, format(hi), w, h - 4, "right");
     };
   }
   const pictures = {
@@ -432,11 +487,11 @@ const Charts = (() => {
       const most = Math.max(...r.years.map(y => y[1] + y[2]), 1), slot = w / r.years.length, room = h - 42;
       r.years.forEach(([year, done, skipped], i) => {
         const x = i * slot + 3, wide = slot - 6, a = done / most * room * k, b = skipped / most * room * k;
-        g.fillStyle = css("--accent");
+        g.fillStyle = "#6b7882";
         g.beginPath();
         g.roundRect(x, h - 22 - a, wide, a, 4);
         g.fill();
-        g.fillStyle = "#ffffff1c";
+        g.fillStyle = "#ffffff14";
         g.fillRect(x, h - 24 - a - b, wide, b);
         say(g, String(year).slice(2), x + wide / 2, h - 4, "center");
         say(g, done, x + wide / 2, h - 29 - a - b, "center", "--ink");
@@ -456,17 +511,8 @@ const Charts = (() => {
       });
     },
     "Nearby settings work": r => (g, w, h, k) => {
-      const across = Math.ceil(r.nearby.length / 2), wide = w / across, tall = h / 2;
-      r.nearby.forEach((v, i) => {
-        const x = i % across * wide + 3, y = Math.floor(i / across) * tall + 3, tone = css(v > 0 ? "--accent" : "--line");
-        g.fillStyle = tone;
-        g.globalAlpha = clamp(k * r.nearby.length - i, 0, 1) * (v > 0 ? .9 : 1);
-        g.beginPath();
-        g.roundRect(x, y, wide - 6, tall - 6, 10);
-        g.fill();
-        g.globalAlpha = 1;
-        if (Math.abs(v) > 1) say(g, money(v / 100), x + wide / 2 - 3, y + tall / 2 + 1, "center", v > 0 ? "--on" : "--ink");
-      });
+      results(r.nearby)(g, w, h - 20, k);
+      say(g, "Each bar is one nearby setting. Green made money, red lost.", 0, h - 4);
     },
     "More than luck": r => (g, w, h, k) => {
       const all = [...r.scores, r.luck, r.sharpe].filter(v => v != null), lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || .01;
@@ -475,8 +521,7 @@ const Charts = (() => {
         const slot = Math.round(x(v) / 11), n = piles[slot] = (piles[slot] || 0) + 1, ours = v === r.sharpe;
         g.fillStyle = css(ours ? "--accent" : "--dim");
         g.globalAlpha = ours ? 1 : .5;
-        const draw = () => dot(g, slot * 11, floor - (n - .5) * 11 * k, ours ? 7 : 4.5);
-        ours ? glow(g, css("--accent"), 18, draw) : draw();
+        dot(g, slot * 11, floor - (n - .5) * 11 * k, ours ? 7 : 4.5);
         g.globalAlpha = 1;
         if (ours) say(g, "This idea", clamp(slot * 11, 34, w - 34), floor - n * 11 * k - 12, "center", "--ink");
       }
@@ -536,9 +581,9 @@ const Charts = (() => {
       g.beginPath();
       g.roundRect(x, v < 0 ? mid : mid - tall, w * .28, Math.max(2, tall), 6);
       g.fill();
-      say(g, label, x + w * .14, h - 4, "center");
+      say(g, label, x + w * .14, v < 0 ? mid - 8 : h - 4, "center");
     });
   };
 
-  return {css, still, usd, money, clamp, paint, repaint, curve, race, terrain, candles, gauge, fan, results, pictures};
+  return {css, still, usd, money, clamp, paint, repaint, curve, under, compare, histogram, squares, steps, terrain, candles, fan, results, pictures};
 })();

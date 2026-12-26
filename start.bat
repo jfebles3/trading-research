@@ -1,6 +1,6 @@
 @echo off
 rem Double-click to start the Trading Research. It opens in its own window; close that window to stop it.
-title Trading Research
+title Starting Trading Research
 cd /d "%~dp0"
 
 rem Find Python 3.11 or newer: the "py" launcher first, then "python".

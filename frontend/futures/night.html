@@ -10,105 +10,156 @@
 <script defer src="/night.js"></script>
 </head>
 <body>
-<div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
-<header class="bar">
-  <nav class="tabs" aria-label="Screens">
-    <a href="#overview">Overview</a>
-    <a href="#tests">Tests</a>
-    <a href="#review">Review</a>
-    <a href="#report">Report</a>
-    <a href="#prop">Prop</a>
-    <a href="#live">Live</a>
-    <a href="#trades">Trades</a>
-    <a href="#bots">Bots</a>
+<header class="rail">
+  <p class="brand">Trading Research</p>
+  <button type="button" class="button" id="menu" aria-expanded="false" aria-controls="tabs">Menu</button>
+  <nav class="tabs" id="tabs" aria-label="Screens">
+    <h2 id="nav-research">Research</h2>
+    <div role="group" aria-labelledby="nav-research">
+      <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg>Overview</a>
+      <a href="#ideas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Ideas</a>
+      <a href="#tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/></svg>Tests</a>
+      <a href="#review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Review</a>
+      <a href="#report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h7"/></svg>Report</a>
+    </div>
+    <h2 id="nav-practice">Practice</h2>
+    <div role="group" aria-labelledby="nav-practice">
+      <a href="#live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 15v6M4.5 7h5v8h-5zM17 3v6M17 17v4M14.5 9h5v8h-5z"/></svg>Live</a>
+      <a href="#trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Trades</a>
+      <a href="#bots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14v11H5zM12 8V4M9 13v1.5M15 13v1.5M2 12v4M22 12v4"/></svg>Bots</a>
+    </div>
+    <h2 id="nav-setup">Setup</h2>
+    <div role="group" aria-labelledby="nav-setup">
+      <a href="#prop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-6 9 6M5 9v10M10 9v10M14 9v10M19 9v10M3 21h18"/></svg>Prop</a>
+      <a href="#system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg>System</a>
+    </div>
   </nav>
-  <div class="tint" id="tint" role="group" aria-label="Accent color"></div>
+  <footer>Paper only. Live trading is off. <a href="/classic">Older tools</a></footer>
 </header>
+<div class="page">
 <p id="alert" role="status" hidden></p>
 <main>
 
 <section id="overview" hidden>
-  <div class="hero"><b id="ov-passed">0</b><p><span id="ov-line">Loading saved results</span><small id="ov-sub"></small></p></div>
-  <div class="panel stage"><canvas id="race" data-h="380" role="img" aria-label="Every tested idea, stopped at the test it failed"></canvas></div>
-  <ol class="counts" id="ov-counts"></ol>
-  <div class="grid three">
-    <article class="panel lead"><h2>Next step</h2><p id="ov-next"></p><a class="button primary" id="ov-go" href="#tests">Read the test plan</a></article>
-    <article class="panel"><h2>Practice desk</h2><p class="big" id="ov-balance"></p><canvas id="ov-equity" data-h="74" role="img" aria-label="Practice account balance after each trade"></canvas><p class="dim" id="ov-desk"></p></article>
-    <article class="panel"><h2>Data left to test on</h2><ul class="years"><li><i></i><b>2017 to 2021</b>Used by the Big Search</li><li><i></i><b>2022 to 2024</b>Used once to check it</li><li class="lock"><i></i><b>Last two years</b>Locked for the final exam</li></ul></article>
+  <h1 class="title">Overview</h1>
+  <div class="top"><b id="ov-passed">0</b><p><span id="ov-line">Loading saved results</span><small id="ov-next"></small></p><a class="button" id="ov-go" href="#tests">Read the test plan</a></div>
+  <div class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="330" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div>
+  <div class="sheet half">
+    <article class="cell"><h2>Practice account</h2><p class="big" id="ov-balance"></p><div id="ov-room"></div><p class="dim" id="ov-desk"></p></article>
+    <article class="cell"><h2>Price history</h2><ul class="years"><li><i></i><b>2017 to 2021</b>Used by the Big Search</li><li><i></i><b>2022 to 2024</b>Used once to check it</li><li class="lock"><i></i><b>Last two years</b>Locked for the final exam</li></ul></article>
   </div>
+</section>
+
+<section id="ideas" hidden>
+  <h1 class="title">Ideas</h1>
+  <div class="hero"><b id="id-passed"></b><p><span id="id-line"></span><small>Real results from the finished Big Search. Kept so the same idea is never tried twice.</small></p><div class="pills end" id="market" role="group" aria-label="Market"></div></div>
+  <div class="sheet wide">
+    <article class="cell"><h2>All of them as a landscape</h2><p class="dim">Height is profit. Bright peaks made money. Dark ground lost money. The flat plane is $0. Drag to turn it.</p>
+      <canvas id="terrain" data-h="640" tabindex="0" role="img" aria-label="Landscape of every idea by profit. Use the left and right arrow keys to turn it."></canvas><p class="tip" id="terrain-tip"></p></article>
+    <article class="cell"><h2>How far they got</h2><ol class="funnel" id="funnel"></ol><h2>Where ideas made money</h2><p class="dim">Share in profit, search years</p><div class="scroll"><table class="heat" id="heat"></table></div></article>
+  </div>
+  <article class="sheet"><div class="cell"><h2>The few that got checked</h2><p class="dim" id="final-note"></p><div class="scroll"><table id="finals"></table></div></div></article>
+  <article class="sheet"><div class="cell">
+    <header><div><h2>Look one up</h2><p class="dim" id="id-found"></p></div>
+      <div class="controls"><input type="search" id="id-search" placeholder="breakout midday" aria-label="Search ideas"><div class="pills" id="id-filter" role="group" aria-label="Show"><button type="button" data-show="all">All</button><button type="button" data-show="won">Made money</button><button type="button" data-show="lost">Lost money</button></div></div></header>
+    <div class="scroll"><table id="id-table"></table></div><button type="button" class="button" id="id-more">Show 50 more</button></div></article>
 </section>
 
 <section id="tests" hidden>
+  <h1 class="title">Tests</h1>
   <div class="hero"><b id="lab-count"></b><p><span id="lab-line"></span><small id="lab-sub"></small></p>
-    <div class="pills end" id="tests-view" role="group" aria-label="Which tests"><button type="button" data-view="new">New ideas</button><button type="button" data-view="old">Big Search</button></div></div>
-  <div id="view-new">
-    <article class="panel lead" id="plan"></article>
-    <div class="families" id="lab-list"></div>
-  </div>
-  <div id="view-old">
-    <div class="grid wide">
-      <article class="panel stage"><header><div><h2>All 2,880 ideas as a landscape</h2><p class="dim">Height is profit. Anything above the water line made money. Drag to turn it.</p></div><div class="pills" id="market" role="group" aria-label="Market"></div></header>
-        <canvas id="terrain" data-h="610" tabindex="0" role="img" aria-label="Landscape of every idea by profit. Use the left and right arrow keys to turn it."></canvas><p class="tip" id="terrain-tip"></p></article>
-      <article class="panel"><h2>How far they got</h2><ol class="funnel" id="funnel"></ol><h2>Where ideas made money</h2><p class="dim">Share in profit, search years</p><div class="scroll"><table class="heat" id="heat"></table></div></article>
-    </div>
-    <article class="panel"><h2>Finalists</h2><p class="dim" id="final-note"></p><div class="scroll"><table id="finals"></table></div></article>
-  </div>
+    <div class="pills end" id="lab-filter" role="group" aria-label="Show"><button type="button" data-show="all">All</button><button type="button" data-show="passed">Passed</button><button type="button" data-show="failed">Failed</button></div></div>
+  <article class="sheet" id="plan"></article>
+  <div id="lab-list"></div>
 </section>
 
 <section id="review" hidden>
-  <div class="hero slim"><h1 id="rv-title">Loading price history</h1><p class="dim" id="rv-rule"></p><label class="end">Setup <select id="rv-setup"></select></label></div>
-  <div class="panel stage"><canvas id="chart" data-h="500" role="img" aria-label="Price chart up to the signal"></canvas></div>
-  <div class="grid review">
-    <div class="actions" id="rv-actions"><button type="button" class="button" data-mark="correct"><kbd>1</kbd>Correct</button><button type="button" class="button" data-mark="wrong"><kbd>2</kbd>Wrong</button><button type="button" class="button" data-mark="unsure"><kbd>3</kbd>Not sure</button><button type="button" class="button primary" id="rv-next"><kbd>N</kbd>Next chart</button></div>
-    <p class="verdict" id="rv-verdict" role="status"></p>
-    <p class="dim" id="rv-counts"></p>
+  <h1 class="title">Review</h1>
+  <div class="hero slim"><p><span id="rv-title">Loading price history</span><small id="rv-rule"></small></p><label class="end">Setup <select id="rv-setup"></select></label></div>
+  <div class="sheet side">
+    <div class="cell"><canvas id="chart" data-h="560" data-fill role="img" aria-label="Price chart up to the signal"></canvas></div>
+    <div class="cell mark">
+      <p class="verdict" id="rv-verdict" role="status"></p>
+      <div class="actions" id="rv-actions"><button type="button" class="button" data-mark="correct"><kbd>1</kbd>Correct</button><button type="button" class="button" data-mark="wrong"><kbd>2</kbd>Wrong</button><button type="button" class="button" data-mark="unsure"><kbd>3</kbd>Not sure</button><button type="button" class="button primary" id="rv-next"><kbd>N</kbd>Next chart</button></div>
+      <h2>Your marks so far</h2><p class="dim" id="rv-name"></p><dl class="facts" id="rv-counts"></dl>
+      <p class="dim">This checks that the bot sees the setup you mean. It says nothing about profit.</p>
+    </div>
   </div>
 </section>
 
 <section id="report" hidden>
-  <div class="hero"><b id="rp-score"></b><p><span id="rp-line"></span><small id="rp-rule"></small></p><label class="end">Idea <select id="rp-pick"></select></label></div>
-  <article class="panel stage"><canvas id="rp-curve" data-h="280" role="img" aria-label="Running profit"></canvas></article>
-  <div class="grid cards" id="rp-cards"></div>
+  <h1 class="title">Report</h1>
+  <article class="cell" id="rp-top">
+    <div class="hero"><b id="rp-word" class="word"></b><p><span id="rp-line"></span><small id="rp-rule"></small></p><label class="end">Idea <select id="rp-pick"></select></label></div>
+    <ol class="checks" id="rp-strip" aria-label="Tests"></ol>
+  </article>
+  <div id="rp-body">
+    <dl class="numbers" id="rp-numbers"></dl>
+    <article class="sheet"><div class="cell"><h2>The rule</h2><ol class="boxes" id="rp-boxes"></ol><p class="theory" id="rp-why"></p></div></article>
+    <div id="rp-sections"></div>
+  </div>
 </section>
 
 <section id="prop" hidden>
-  <div class="firms" id="firms" role="group" aria-label="Firm"></div>
-  <div class="grid prop">
-    <article class="panel stage"><div class="hero"><b id="pr-pass"></b><p><span>of evaluations pass</span><small id="pr-sub">With a made-up trading record. Change it below.</small></p></div><canvas id="fan" data-h="440" role="img" aria-label="Simulated evaluation accounts until they pass or fail"></canvas>
-      <p class="key"><span class="pass">Passed</span><span class="fail">Failed</span><span>Still going after 60 days</span></p></article>
-    <article class="panel"><h2>What if the trading looked like this?</h2><form id="pr-form">
-      <label>Trades won <output id="o-win"></output><input id="p-win" type="range" min="30" max="70" value="45"></label>
-      <label>Win size, times the loss <output id="o-reward"></output><input id="p-reward" type="range" min="0.5" max="4" step="0.1" value="1.5"></label>
-      <label>Stop, in points <output id="o-stop"></output><input id="p-stop" type="range" min="5" max="100" value="25"></label>
-      <label>Micro contracts <output id="o-micros"></output><input id="p-micros" type="range" min="1" max="40" value="5"></label>
+  <h1 class="title">Prop</h1>
+  <div class="hero"><b id="pr-pass"></b><p><span>of evaluations pass</span><small>With a made-up trading record. Move the sliders to change it.</small></p></div>
+  <div class="picks" id="firms" role="group" aria-label="Firm"></div>
+  <article class="cell rules"><h2 id="pr-name"></h2><dl class="facts" id="pr-facts"></dl><div><h3>Not confirmed or worth knowing</h3><ul id="pr-unsure"></ul></div></article>
+  <div class="sheet prop">
+    <article class="cell"><canvas id="fan" data-h="420" role="img" aria-label="Simulated evaluation accounts day by day. Faint lines are single accounts. The shaded band holds 8 in 10 accounts each day, with the middle account as a line. Green dots passed, red dots hit the loss limit."></canvas>
+      <p class="key"><span class="one">One simulated account</span><span class="band">8 in 10 accounts each day. An account that ended keeps its last value</span><span class="mid">Middle account</span><span class="pass">Passed</span><span class="fail">Failed</span><span class="open">Still going after 60 days</span></p><p class="take" id="pr-days"></p></article>
+    <article class="cell"><h2>What if the trading looked like this?</h2><form id="pr-form">
+      <label for="p-win">Trades won <output id="o-win"></output><input id="p-win" type="range" min="30" max="70" value="45"></label>
+      <label for="p-reward">Win size, times the loss <output id="o-reward"></output><input id="p-reward" type="range" min="0.5" max="4" step="0.1" value="1.5"></label>
+      <label for="p-stop">Stop, in points <output id="o-stop"></output><input id="p-stop" type="range" min="5" max="100" value="25"></label>
+      <label for="p-micros">Micro contracts <output id="o-micros"></output><input id="p-micros" type="range" min="1" max="40" value="5"></label>
       <label id="pr-pathbox">Payout path <select id="p-path"></select></label></form>
-      <div class="scroll"><table id="pr-table"></table></div><p class="verdict small" id="pr-verdict" role="status"></p></article>
+      <div class="scroll"><table id="pr-table"></table></div><p class="take" id="pr-verdict" role="status"></p></article>
   </div>
 </section>
 
 <section id="live" hidden>
+  <h1 class="title">Live</h1>
   <div class="hero"><b id="lv-balance"></b><p><span id="lv-line"></span><small>Practice market with made-up prices. No real orders exist here.</small></p>
     <div class="end controls"><button type="button" class="button primary" id="lv-play"></button><div class="pills" id="speed" role="group" aria-label="Speed"><button type="button" data-speed="1">1x</button><button type="button" data-speed="5">5x</button><button type="button" data-speed="30">30x</button></div><button type="button" class="button halt" id="lv-stop"></button></div></div>
-  <div class="grid wide">
-    <article class="panel stage"><canvas id="tape" data-h="430" role="img" aria-label="Practice price chart for today"></canvas></article>
-    <article class="panel"><h2 id="lv-firm"></h2><canvas id="gauge" data-h="210" role="img" aria-label="Balance between the loss limit and the profit target"></canvas><dl class="facts" id="lv-facts"></dl><h2>Open trade</h2><div id="lv-position"></div></article>
+  <div class="sheet side">
+    <article class="cell"><canvas id="tape" data-h="480" data-fill role="img" aria-label="Practice price chart for today"></canvas></article>
+    <article class="cell"><h2 id="lv-firm"></h2><div id="lv-room"></div><dl class="facts" id="lv-facts"></dl><p class="dim" id="lv-count"></p><h2>Open trade</h2><div id="lv-position"></div><h2>Bots watching</h2><ul class="watch" id="lv-bots"></ul></article>
   </div>
-  <article class="panel"><h2>Bots watching now</h2><ul class="watch" id="lv-bots"></ul></article>
 </section>
 
 <section id="trades" hidden>
+  <h1 class="title">Trades</h1>
   <div class="hero"><b id="tr-net"></b><p><span id="tr-line"></span><small>Practice account. Made-up prices, real costs.</small></p><div class="pills end" id="tr-filter" role="group" aria-label="Bot"></div></div>
-  <article class="panel stage"><canvas id="bars" data-h="220" role="img" aria-label="Profit or loss of each trade in order. The table has the same numbers."></canvas><p class="tip" id="bars-tip"></p></article>
-  <div class="grid wide"><article class="panel"><h2>Trade log</h2><div class="scroll tall"><table id="tr-table"></table></div></article>
-  <article class="panel"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
+  <p class="empty" id="tr-empty">Nothing here yet. Trades show up once the practice market has run. <a class="button primary" href="#live">Open the practice market</a></p>
+  <div id="tr-body">
+    <dl class="numbers" id="tr-numbers"></dl>
+    <div class="sheet"><article class="cell"><h2>Profit after each trade</h2><canvas id="tr-curve" data-h="340" role="img" aria-label="Running profit after each trade. The table below has the same numbers."></canvas>
+      <h3>Drop from the best point</h3><canvas id="tr-under" data-h="110" role="img" aria-label="How far the balance sat below its best point"></canvas>
+      <h3>Each trade</h3><canvas id="bars" data-h="110" role="img" aria-label="Profit or loss of each trade in order"></canvas><p class="tip" id="bars-tip"></p></article></div>
+    <div class="sheet"><article class="cell"><h2>Trade log</h2><div class="scroll tall"><table id="tr-table"></table></div></article>
+    <article class="cell" id="tr-refused"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
+  </div>
 </section>
 
 <section id="bots" hidden>
+  <h1 class="title">Bots</h1>
   <div class="hero"><b id="bt-on"></b><p><span id="bt-line"></span><small id="bt-sub"></small></p><button type="button" class="button end" id="bt-reset">Start a new practice account</button></div>
-  <div class="grid cards" id="bt-list"></div>
+  <div class="sheet">
+    <article class="cell"><h2>All bots on one scale</h2><p class="dim" id="bt-note"></p><canvas id="bt-chart" data-h="320" role="img" aria-label="Practice profit of every bot after each of its trades"></canvas></article>
+    <div class="cell"><div class="scroll"><table class="roster" id="bt-list"></table></div></div>
+  </div>
+</section>
+
+<section id="system" hidden>
+  <h1 class="title">System</h1>
+  <div class="hero"><p><span id="sy-line">Checking this PC</span><small id="sy-sub"></small></p></div>
+  <article class="sheet"><div class="cell main"><h2>Before you leave it overnight</h2><ul class="ready" id="sy-ready"></ul></div></article>
+  <article class="sheet"><div class="cell minor"><h2>What keeps going without you</h2><div class="scroll"><table id="sy-work"></table></div></div></article>
+  <article class="sheet"><div class="cell minor"><h2>Windows jobs</h2><p class="dim">Saved in Task Scheduler. They run while you are signed in and never wake the PC.</p><div class="scroll"><table id="sy-jobs"></table></div></div></article>
 </section>
 
 </main>
-<footer>Paper only. Live trading is off. <a href="/classic">Older tools</a></footer>
+</div>
 </body>
 </html>

@@ -7,7 +7,7 @@ import sys
 from urllib.parse import urlsplit
 
 from .workspace import snapshot
-from . import automation, connections, desk, evidence, lab, prop, sweep
+from . import automation, connections, desk, evidence, lab, prop, sweep, system
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 ASSETS = {
@@ -15,7 +15,6 @@ ASSETS = {
     "/night.css": ("futures/night.css", "text/css"),
     "/night.js": ("futures/night.js", "text/javascript"),
     "/charts.js": ("futures/charts.js", "text/javascript"),
-    "/newsreader.woff2": ("futures/newsreader.woff2", "font/woff2"),
     "/classic": ("futures/index.html", "text/html; charset=utf-8"),
     "/app.css": ("futures/app.css", "text/css"),
     "/app.js": ("futures/app.js", "text/javascript"),
@@ -71,6 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/lab/status": lab.status,
                    "/api/lab/stop": lab.stop,
                    "/api/firms": lambda: dict(firms=prop.FIRMS, first=prop.FIRM, routing=False),
+                   "/api/system/status": system.status,
                    "/api/desk/state": desk.state,
                    "/api/desk/stop": desk.stop,
                    "/api/desk/resume": desk.resume,

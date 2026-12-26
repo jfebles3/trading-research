@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -59,6 +60,9 @@ class LabTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in checks], list(lab.CHECKS))
         self.assertFalse(checks[0]["passed"])
         json.dumps(row, allow_nan=False)
+        self.assertEqual((len(row["log"]), sum(t[4] for t in row["log"])), (row["trades"], row["net"]))
+        self.assertEqual(len(row["evals"]), 18)
+        self.assertLessEqual({outcome for outcome, _ in row["evals"]}, {"passed", "failed", "open"})
 
     def test_nothing_wins_on_a_coin_flip_market(self):
         """If a setup, its context or the trade engine saw the future, this would show a profit."""
@@ -128,6 +132,29 @@ class ApprovalTest(unittest.TestCase):
         first = lab.status(self.folder)["id"]
         with patch.object(lab, "RISK", 31_000):
             self.assertNotEqual(lab.status(self.folder)["id"], first)
+
+    def test_tries_under_an_older_plan_still_count(self):
+        with patch.object(lab, "RISK", 31_000):
+            old = lab.status(self.folder)
+            lab.approve(old["id"], self.folder, self.started.append)
+        with closing(lab._connect(self.folder)) as db, db:
+            db.execute("INSERT INTO results VALUES (?,?,?)", (old["id"], "gap_go-1", "{}"))
+        self.assertEqual(lab.status(self.folder)["prior"], old["prior"] + 1)
+        with patch.object(lab, "RISK", 31_000):  # its own results must not change its own fingerprint
+            self.assertEqual(lab.plan(self.folder)[0], old["id"])
+
+    def test_one_broken_idea_does_not_stop_the_rest(self):
+        def job(args):
+            if args[0]["key"] == "gap_go-1":
+                raise ZeroDivisionError
+            return dict(key=args[0]["key"], net=0, trades=0, wins=0, sharpe=None)
+        run = lab.status(self.folder)["id"]
+        lab.approve(run, self.folder, self.started.append)
+        with patch("concurrent.futures.ProcessPoolExecutor", ThreadPoolExecutor), patch.object(lab, "_job", job):
+            lab.work(run, self.folder)
+        shown = lab.status(self.folder)
+        self.assertEqual((shown["state"], shown["done"]), ("stopped", shown["total"] - 1))
+        self.assertIn("gap_go-1 could not be tested", shown["error"])
 
     def test_results_cannot_be_rewritten_and_verdicts_wait_for_the_full_list(self):
         run = lab.status(self.folder)["id"]

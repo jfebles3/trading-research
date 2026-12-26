@@ -22,6 +22,22 @@ def free_port():
         return s.getsockname()[1]
 
 
+def already_open():
+    """True when the app is running. Brings its window forward, since two copies would share one practice account."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32")
+    user.FindWindowW.restype = ctypes.c_void_p
+    kernel.CreateMutexW(None, False, "TradingResearchApp")  # Windows drops it when this process ends
+    if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+        return False
+    window = ctypes.c_void_p(user.FindWindowW(None, TITLE))
+    user.ShowWindow(window, 9)  # SW_RESTORE
+    user.SetForegroundWindow(window)
+    return True
+
+
 def wait_until_ready(url, server, timeout=90):
     """True once the dashboard answers, False if it stopped or took too long."""
     deadline = time.monotonic() + timeout
@@ -61,4 +77,5 @@ def main():
 
 if __name__ == "__main__":
     (ROOT / "logs" / "futures").mkdir(parents=True, exist_ok=True)
-    main()
+    if not already_open():
+        main()
