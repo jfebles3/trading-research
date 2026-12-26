@@ -179,7 +179,7 @@
     if (!root) return;
     root.replaceChildren();
     const intro = $("div", "scout-hero");
-    intro.append($("div", "scout-kicker", "Overnight research"), $("h1", "", "Scout"), $("p", "", "Find sourced MNQ ideas and screen them against development history. Promising ideas still need independent validation."));
+    intro.append($("h1", "", "Scout"), $("p", "", "Find sourced MNQ ideas and screen them against development history. Promising ideas still need independent validation."));
     const status = $("p", "scout-status", "Loading Scout cards…"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
     const list = $("div", "scout-list");
     const panel = $("section", "scout-panel");

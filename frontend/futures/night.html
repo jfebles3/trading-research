@@ -41,10 +41,10 @@
       <a href="#system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg>System</a>
     </div>
   </nav>
-  <footer>Paper only. Live trading is off.</footer>
+  <footer><a id="doing" hidden></a>Paper only<br>Live trading is off</footer>
 </header>
 <div class="page">
-<p id="alert" role="status" hidden></p>
+<div id="alert" role="alert" hidden><p id="alert-text"></p><button type="button" class="button" id="retry" hidden>Try again</button></div>
 <p class="title" id="busy" role="status"></p>
 <main>
 
@@ -56,12 +56,15 @@
 </section>
 
 <section id="overview" hidden>
-  <h1 class="title">Overview</h1>
-  <div class="top"><b id="ov-passed"></b><p><span id="ov-line"></span><small id="ov-next"></small></p><a class="button" id="ov-go" href="#tests"></a></div>
-  <div class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="330" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div>
-  <div class="sheet half">
-    <article class="cell"><h2>Practice account</h2><p class="big" id="ov-balance"></p><div id="ov-room"></div><p class="dim" id="ov-desk"></p></article>
-    <article class="cell"><h2>Price history</h2><ul class="years"><li><i></i><b>2017 to 2021</b>Used by the Big Search</li><li><i></i><b>2022 to 2024</b>Used once to check it</li><li class="lock"><i></i><b>Last two years</b>Locked for the final exam</li></ul></article>
+  <h1 class="title">Overview</h1><p class="lead" id="ov-line"></p>
+  <div class="sheet wide">
+    <article class="cell glow"><header><h2>Practice account</h2><span class="chip" id="ov-firm"></span></header><p class="big" id="ov-balance"></p><p class="dim" id="ov-desk"></p><canvas id="ov-chart" data-h="250" role="img" aria-label="Practice balance after each trade, between the line where it passes and the line where it fails"></canvas></article>
+    <article class="cell meters" id="ov-room"></article>
+  </div>
+  <div id="ov-close"><header class="sect"><h2>Closest ideas</h2><a href="#tests">See all</a></header><div class="sheet three" id="ov-best"></div></div>
+  <div class="sheet wide">
+    <article class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="250" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></article>
+    <article class="cell"><header><h2>Last trades</h2><a href="#trades">See all</a></header><ul class="last" id="ov-trades"></ul></article>
   </div>
 </section>
 
@@ -92,7 +95,7 @@
 <section id="scout" hidden></section>
 <section id="playback" hidden></section>
 <section id="insights" hidden>
-  <h1>Research insights</h1>
+  <h1>Insights</h1>
   <p id="in-status" role="status"></p>
   <div id="in-body" class="sheet" hidden>
     <dl class="numbers" id="in-counts"></dl>
@@ -137,7 +140,7 @@
 </section>
 
 <section id="report" hidden>
-  <h1 class="title">Report</h1>
+  <h1 class="title">Report</h1><button type="button" class="button" id="rp-back" hidden></button>
   <article class="cell" id="rp-top">
     <div class="controls"><label>Research run <select id="rp-run"><option value="">Current reports</option></select></label>
       <small id="rp-source"></small></div>
@@ -187,9 +190,9 @@
   <p class="empty" id="tr-empty">Nothing here yet. Trades show up once the practice market has run. <a class="button primary" href="#live">Open the practice market</a></p>
   <div id="tr-body">
     <dl class="numbers" id="tr-numbers"></dl>
-    <div class="sheet"><article class="cell"><h2>Profit after each trade</h2><canvas id="tr-curve" data-h="340" role="img" aria-label="Running profit after each trade. The table below has the same numbers."></canvas>
+    <div class="sheet"><article class="cell"><h2>Profit after each trade</h2><p class="tip" id="bars-tip"></p><canvas id="tr-curve" data-h="340" role="img" aria-label="Running profit after each trade. The table below has the same numbers."></canvas>
       <h3>Drop from the best point</h3><canvas id="tr-under" data-h="110" role="img" aria-label="How far the balance sat below its best point"></canvas>
-      <h3>Each trade</h3><canvas id="bars" data-h="110" role="img" aria-label="Profit or loss of each trade in order"></canvas><p class="tip" id="bars-tip"></p></article></div>
+      <h3>Each trade</h3><canvas id="bars" data-h="110" role="img" aria-label="Profit or loss of each trade in order"></canvas></article></div>
     <div class="sheet"><article class="cell"><h2>Trade log</h2><p class="dim">Press a time to see that trade on the chart.</p><div class="scroll tall"><table id="tr-table"></table></div></article>
     <article class="cell" id="tr-refused"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
   </div>
@@ -218,5 +221,6 @@
 
 </main>
 </div>
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text"><form method="dialog"><h2 id="ask-title"></h2><p id="ask-text"></p><div class="controls"><button class="button" value="">Cancel</button><button class="button primary" id="ask-yes" value="yes"></button></div></form></dialog>
 </body>
 </html>

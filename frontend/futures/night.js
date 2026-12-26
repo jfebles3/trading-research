@@ -8,6 +8,8 @@
   const FAMILY = {continuation: "Continuation", ict: "ICT setups", session: "Session setups", retest: "Second chance"};
   const data = {};
   let screen = "", moving = 0, ready = false;
+  const places = {};  // how far down each screen was, so coming back lands on the same spot
+  const title = name => ({playback: "Replay"}[name] ?? name[0].toUpperCase() + name.slice(1));
 
   // Small helpers. Styles go through the style object because the page allows no inline styles.
   function el(tag, options = {}, ...kids) {
@@ -35,15 +37,26 @@
 
   async function call(path, body = {}) {
     const response = await fetch("/api/" + path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
-      .catch(() => { throw new Error("The app stopped answering. Close this window and open it again."); });
+      .catch(() => { throw new Error("The app stopped answering. If trying again does not help, close this window and open it again."); });
     const value = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(value.error || "The app did not answer.");
     if (value.routing !== false) throw new Error("Unexpected answer from the app.");
     return value;
   }
-  function warn(text = "") {
-    $("alert").textContent = text;
+  function warn(text = "", retry = false) {
+    $("alert-text").textContent = text;
     $("alert").hidden = !text;
+    $("retry").hidden = !retry;
+  }
+  $("retry").onclick = () => location.reload();
+  // A question in the app's own window. Escape and Cancel both mean no.
+  function sure(title, text, yes) {
+    $("ask-title").textContent = title;
+    $("ask-text").textContent = text;
+    $("ask-yes").textContent = yes;
+    $("ask").returnValue = "";
+    $("ask").showModal();
+    return new Promise(done => ($("ask").onclose = () => done($("ask").returnValue === "yes")));
   }
   // While a screen loads, the style sheet draws gray blocks over every part that is still empty
   function loading(id, on) {
@@ -80,7 +93,7 @@
   const bold = text => el("b", {}, text);
   const pairs = (node, list) => node.replaceChildren(...list.map(([label, value, cls]) => el("div", {}, el("dt", {}, label), el("dd", cls ? {class: cls} : {}, value))));
   // Follow the mouse along a line chart. draw(i) gives the chart with point i marked, tell(i) says what it is.
-  function probe(canvas, count, draw, tell) {
+  function probe(canvas, count, draw, tell, shift = 0) {
     let at = null;
     const go = i => {
       if (i === at) return;
@@ -90,7 +103,7 @@
     };
     canvas.onpointermove = event => {
       const box = canvas.getBoundingClientRect();
-      go(clamp(Math.round((event.clientX - box.left) / (box.width - 70) * (count - 1)), 0, count - 1));
+      go(clamp(Math.round((event.clientX - box.left) / (box.width - 70) * (count - 1) + shift), 0, count - 1));
     };
     canvas.onpointerleave = () => go(null);
   }
@@ -128,24 +141,50 @@
     $("st-line").textContent = line;
     $("st-go").textContent = label;
     $("st-go").href = href;
-    if (tried) paint($("st-ideas"), Charts.squares(groups.map(g => g[1])), fresh ? 2600 : 0);
+    if (tried) paint($("st-ideas"), Charts.squares(groups.map(g => g[1]), groups.findIndex(g => g[0] === "Passed")), fresh ? 2600 : 0);
     $("st-ideas").hidden = !tried;
   }
+  // Ideas that made money, the most tests passed first
+  const score = i => i.checks.filter(Boolean).length;
+  const closest = ideas => ideas.filter(i => i.net > 0).sort((a, b) => score(b) - score(a));
+  const meter = (name, value, share, left, right, hit) => el("div", {class: hit ? "rule hit" : "rule"}, el("p", {}, name, bold(value)),
+    el("div", {class: "seg", vars: {"--v": clamp(share, 0, 1) * 100 + "%"}}, el("i")), el("div", {class: "ends"}, el("span", {}, left), el("span", {}, right)));
   function overview(fresh) {
-    const {passed, tried, groups, next} = summary(), desk = data.desk, go = $("ov-go");
-    tally($("ov-passed"), passed);
-    $("ov-line").textContent = tried ? `of ${count(tried)} ideas have passed every test` : "ideas tested so far";
+    const {passed, tried, groups} = summary(), desk = data.desk, lab = data.lab;
+    $("ov-line").textContent = tried ? `${count(passed)} of ${count(tried)} ideas have passed every test` : "No ideas tested yet";
     $("ov-counts").replaceChildren(...groups.map(([label, n, color]) => el("li", {}, el("i", {vars: {"--c": color}}), bold(count(n)), el("span", {}, label))));
-    if (tried) paint($("race"), Charts.squares(groups.map(g => g[1])), fresh ? 2600 : 0);
-    $("ov-next").textContent = next[0];
-    go.textContent = next[1];
-    go.href = next[2];
+    if (tried) paint($("race"), Charts.squares(groups.map(g => g[1]), groups.findIndex(g => g[0] === "Passed")), fresh ? 2600 : 0);
     if (desk) {
+      const room = desk.balance - desk.floor, lost = Math.max(0, -desk.today), full = Math.max(0, ...desk.equity) - desk.floor, values = desk.equity.map(v => v / 100);
+      const rest = desk.trade_count ? `${money(desk.today / 100)} today, ${desk.wins} of ${desk.trade_count} trades won. Prices are made up` : "No trades yet. Prices are made up";
+      const draw = pick => Charts.account(values, desk.target / 100, desk.floor / 100, pick);
       $("ov-balance").textContent = money(desk.balance / 100);
-      $("ov-balance").className = "big " + tone(desk.balance);
-      $("ov-room").replaceChildren(room(desk));
-      $("ov-desk").textContent = `${usd(Math.max(0, desk.target - desk.balance) / 100)} to go, ${usd((desk.balance - desk.floor) / 100)} of room before it fails. Made-up prices, so this proves nothing yet.`;
+      $("ov-firm").textContent = desk.firm.split(", ").at(-1);
+      $("ov-desk").textContent = rest;
+      paint($("ov-chart"), draw(), fresh ? 900 : 0);
+      probe($("ov-chart"), values.length, draw, i => {
+        const t = i ? desk.trades[values.length - 1 - i] : null;
+        $("ov-desk").textContent = i == null ? rest : t ? `${money(values[i])} after ${botName(t.bot)}, ${money(t.net / 100)}` : i ? money(values[i]) : "Start";
+      });
+      $("ov-room").replaceChildren(
+        meter("Profit target", usd(desk.target / 100), desk.balance / desk.target, desk.balance > 0 ? usd(desk.balance / 100) + " made" : desk.balance ? "Below the start" : "Nothing made yet", usd((desk.target - desk.balance) / 100) + " to go"),
+        meter("Room before failing", usd(room / 100), room / full, "Fails at " + usd(desk.floor / 100), "Full room is " + usd(full / 100)),
+        meter("Daily loss used", `${usd(lost / 100)} of ${usd(desk.daily_loss / 100)}`, lost / desk.daily_loss, lost >= desk.daily_loss ? "Limit reached" : usd((desk.daily_loss - lost) / 100) + " left", lost >= desk.daily_loss ? "Bots are done" : "", lost >= desk.daily_loss));
+      $("ov-trades").replaceChildren(...desk.trades.slice(0, 7).map(t => el("li", {}, bold(botName(t.bot)), el("b", {class: tone(t.net)}, money(t.net / 100)),
+        el("span", {}, `${t.side > 0 ? "Long" : "Short"} ${t.size}, day ${t.day}`), el("span", {}, t.reason))));
+      if (!desk.trades.length) $("ov-trades").replaceChildren(el("li", {}, "None yet"));
     }
+    const best = lab?.state === "finished" ? closest(lab.ideas).slice(0, 3) : [];
+    $("ov-close").hidden = !best.length;
+    if (!best.length || !fresh) return;
+    const minis = best.map(() => el("canvas", {"data-h": 64, "aria-hidden": "true"}));
+    $("ov-best").replaceChildren(...best.map((i, n) => el("button", {type: "button", class: "cell card", on: {click: () => openReport(i.key)}},
+      el("span", {}, i.name), el("b", {class: "big"}, money(i.net / 100)), minis[n],
+      el("span", {class: "seg ten", vars: {"--v": score(i) / i.checks.length * 100 + "%"}}, el("i")), el("small", {}, `Passed ${score(i)} of ${i.checks.length} tests. ${i.rule}`))));
+    best.forEach(async (i, n) => {
+      const r = reports["/" + i.key] ??= await call("lab/report", {key: i.key}).catch(() => undefined);
+      if (r) paint(minis[n], Charts.curve(r.curve, {plain: true}), 900);
+    });
   }
 
   // Tests
@@ -183,9 +222,17 @@
       watch();
     }).then(tests);
   }
+  // Running work shows in the sidebar on every screen
+  function doing() {
+    const testing = data.lab?.state === "running";
+    $("doing").hidden = !testing && !playing;
+    $("doing").href = testing ? "#tests" : "#live";
+    $("doing").textContent = testing ? `Testing, ${data.lab.done} of ${data.lab.total} done` : "Practice is running";
+  }
   let watching = 0;
   function watch() {
     clearTimeout(watching);
+    doing();
     if (data.lab?.state !== "running") return;
     watching = setTimeout(async () => {
       data.lab = await call("lab/status").catch(() => data.lab);
@@ -473,6 +520,9 @@
   const openReport = key => {
     archiveRun = "";
     picked = key;
+    places.report = 0;
+    $("rp-back").textContent = "Back to " + title(screen);
+    $("rp-back").dataset.to = screen;
     location.hash = "report";
   };
 
@@ -624,6 +674,7 @@
     boxes(r);
     story(r);
   }
+  $("rp-back").onclick = () => (location.hash = $("rp-back").dataset.to);
   $("rp-run").onchange = event => {
     archiveRun = event.target.value;
     report();
@@ -712,7 +763,7 @@
     if (!bars.length) return paint($("tape"), (g, w, h) => {
       g.fillStyle = css("--dim");
       g.textAlign = "center";
-      g.font = '15px "Plex Sans", sans-serif';
+      g.font = '15px Geist, sans-serif';
       g.fillText(d.status === "trading" && d.day > 1 ? `Press Play to start day ${d.day}.` : "Press Play to open the practice market.", w / 2, h / 2);
     });
     // A trade that closed since then changes what this day holds
@@ -793,7 +844,7 @@
     $("lv-balance").className = tone(d.balance);
     const ended = {passed: "This practice account reached its target", failed: "This practice account hit its loss limit"}[d.status];
     $("lv-line").textContent = ended ?? `Day ${d.day}, ${d.minute < 0 ? "before the open" : clock(d.minute)}. ${d.stopped ? "Everything is stopped" : d.day_stopped ? "Daily loss limit reached" : money(d.today / 100) + " today"}`;
-    $("lv-play").textContent = ended ? "New account" : playing ? "Pause" : "Play";
+    $("lv-play").replaceChildren(el("kbd", {}, "Space"), ended ? "New account" : playing ? "Pause" : "Play");
     $("lv-stop").textContent = d.stopped ? "Allow trading again" : "Stop everything";
     $("lv-stop").classList.toggle("halt", !d.stopped);
     pressed($("speed"), "speed", speed);
@@ -808,7 +859,7 @@
       el("p", {class: "dim"}, `${p.side > 0 ? "Long" : "Short"} ${p.size} ${p.size === 1 ? "micro" : "micros"} from ${clock(p.opened)}, by ${botName(p.bot)}`)) :
       el("p", {class: "dim"}, order ? `${botName(order.bot)} enters at the next minute.` : "None. Only one trade can be open at a time."));
     const on = d.bots.filter(b => b.on);
-    $("lv-bots").replaceChildren(...(on.length ? on.map(b => el("li", {class: b.busy ? "busy" : ""}, b.name, el("span", b.busy || b.trades ? {} : {class: "idle"}, b.busy ? "In a trade" : b.trades ? money(b.net / 100) : "Watching"))) :
+    $("lv-bots").replaceChildren(...(on.length ? on.map(b => el("li", {class: b.busy ? "busy" : ""}, b.name, el("span", {class: b.busy ? "" : b.trades ? tone(b.net) : "idle"}, b.busy ? "In a trade" : b.trades ? money(b.net / 100) : "Watching"))) :
       [el("li", {}, "Every bot is off. Turn some on in Bots.")]));
   }
   async function tick(minutes) {
@@ -819,13 +870,17 @@
       playing = false;
     });
     waiting = false;
+    const before = data.desk.trade_count;
     if (d) data.desk = d;
     if (data.desk.status !== "trading" || data.desk.stopped) playing = false;
+    if (!playing) doing();
     if (screen === "live") live();
+    else if (data.desk.trade_count !== before && ["overview", "trades"].includes(screen)) ({overview, trades})[screen](false);
   }
   function play() {
     clearInterval(moving);
     if (playing) moving = setInterval(() => (playing ? tick(speed) : clearInterval(moving)), PACE);
+    doing();
     live();
   }
   const deskCall = (path, body) => attempt(async () => {
@@ -841,6 +896,11 @@
     playing = !playing;
     play();
   };
+  addEventListener("keydown", event => {
+    if (event.key !== " " || event.repeat || screen !== "live" || !ready || $("ask").open || event.target.closest("button, a, input, select")) return;
+    event.preventDefault();
+    $("lv-play").click();
+  });
   $("speed").onclick = event => {
     if (!event.target.dataset.speed) return;
     speed = +event.target.dataset.speed;
@@ -849,11 +909,12 @@
   $("lv-stop").onclick = async () => {
     playing = false;
     clearInterval(moving);
+    doing();
     await deskCall(data.desk.stopped ? "resume" : "stop");
     live();
   };
 
-  let only = "", spot = null, shown = [];
+  let only = "", shown = [];
   function trades(fresh) {
     const d = data.desk;
     if (!d) return;
@@ -871,7 +932,6 @@
     $("tr-refused").hidden = !d.blocked.length;
     $("tr-body").hidden = !$("tr-empty").hidden;
     $("tr-line").textContent = list.length ? `from ${count(list.length)} trades, ${pct(wins / list.length)} won` : "No trades yet";
-    spot = null;
     const total = [0], drop = [0], ticks = [];
     let best = 0;
     shown.forEach((t, i) => {
@@ -883,10 +943,17 @@
     const lost = list.length - wins, side = up => list.filter(t => t.net > 0 === up).reduce((n, t) => n + t.net, 0) / 100;
     pairs($("tr-numbers"), [["Average win", wins ? money(side(true) / wins) : "None"], ["Average loss", lost ? usd(side(false) / lost) : "None"], ["Average trade", list.length ? money(net / 100 / list.length) : "None", net < 0 ? "bad" : ""],
       ["Worst drop", usd(Math.min(...drop))], ["Orders refused", count(d.blocked_count)]]);
-    paint($("tr-curve"), Charts.curve(total), fresh ? 900 : 0);
-    paint($("tr-under"), Charts.under(drop, [], {ticks}), fresh ? 900 : 0);
-    paint($("bars"), Charts.results(shown.map(t => t.net)), fresh ? 900 : 0);
-    $("bars-tip").textContent = list.length ? "Point at a bar to see the trade." : "";
+    const curve = pick => Charts.curve(total, {pick}), under = pick => Charts.under(drop, [], {ticks, pick}), each = pick => Charts.results(shown.map(t => t.net), pick == null ? null : pick - 1);
+    const point = pick => {
+      const t = shown[pick - 1];
+      paint($("tr-curve"), curve(pick), fresh ? 900 : 0);
+      paint($("tr-under"), under(pick), fresh ? 900 : 0);
+      paint($("bars"), each(pick), fresh ? 900 : 0);
+      $("bars-tip").textContent = t ? `Day ${t.day}, ${clock(t.opened)} to ${clock(t.closed)}. ${botName(t.bot)}, ${t.side > 0 ? "long" : "short"} ${t.size} micros. ${t.reason}. ${money(t.net / 100)}, ${money(total[pick])} in total.` : list.length ? "Point at a chart to see a trade." : "";
+    };
+    point(null);
+    fresh = false;
+    for (const [node, draw] of [[$("tr-curve"), curve], [$("tr-under"), under], [$("bars"), each]]) probe(node, total.length, draw, point, node.id === "bars" ? .5 : 0);  // a bar covers the space before its point
     const price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
     table($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([el("button", {type: "button", class: "link", on: {click: () => lookAt(t)}}, `Day ${t.day}, ${clock(t.opened)}`), botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
     if (!list.length) $("tr-table").replaceChildren(el("caption", {class: "dim"}, "None so far."));
@@ -896,14 +963,6 @@
     if (event.target.dataset.bot == null) return;
     only = event.target.dataset.bot;
     trades(true);
-  };
-  $("bars").onpointermove = event => {
-    if (!shown.length) return;
-    const box = $("bars").getBoundingClientRect(), i = Math.floor((event.clientX - box.left) / ((box.width - 70) / shown.length)), t = shown[i];
-    if (!t || i === spot) return;
-    spot = i;
-    paint($("bars"), Charts.results(shown.map(q => q.net), i));
-    $("bars-tip").textContent = `Day ${t.day}, ${clock(t.opened)} to ${clock(t.closed)}. ${botName(t.bot)}, ${t.side > 0 ? "long" : "short"} ${t.size} micros. ${t.reason}. ${money(t.net / 100)}`;
   };
 
   let lit = null;
@@ -944,8 +1003,9 @@
     for (const [mini, b] of minis) paint(mini, Charts.curve(b.curve.map(v => v / 100), {plain: true}));
   }
   $("bt-reset").onclick = async () => {
-    if (!confirm("Start a new practice account? The current one ends here. Its trades stay saved but leave this screen.")) return;
+    if (!await sure("Start a new practice account?", "The current one ends here. Its trades stay saved but leave this screen.", "Start a new one")) return;
     playing = false;
+    doing();
     await deskCall("reset");
     look = null;
     bots(true);
@@ -1042,16 +1102,15 @@
     const survivors = ideas.filter(i => i.net > 0 && !i.passed);
     if (survivors.length) {
       $("in-findings").append(el("h2", {}, "Profitable ideas that fell short"),
-        ...survivors.map(i => el("p", {class: "take"}, el("button", {type: "button", class: "button",
-          on: {click: () => openReport(i.key)}}, i.name + " · " + i.reward + "×"), " ",
-          lab.checks.filter((_, j) => !i.checks[j]).join(" · "))));
+        el("ul", {class: "last"}, ...survivors.map(i => el("li", {}, el("div", {}, el("button", {type: "button", class: "link", on: {click: () => openReport(i.key)}}, `${i.name}, ${i.reward}x`)),
+          bold(`${score(i)} of ${i.checks.length} passed`), el("span", {}, "Failed: " + lab.checks.filter((_, j) => !i.checks[j]).join(", "))))));
     }
     $("in-checks").replaceChildren(...[...run.failure_tallies].sort((a,b) => b.count - a.count).map(f =>
       el("div", {}, el("span", {}, f.reason), bold(count(f.count)),
         el("div", {class: "meter", vars: {"--v": pct(f.count / ideas.length)}}, el("i")))));
     const pick = $("in-pick");
-    pick.replaceChildren(...ideas.map(i => el("option", {value: i.key}, i.name + " · " + i.reward + "×")));
-    if (!ideas.some(i => i.key === insightKey)) insightKey = ideas[0]?.key;
+    pick.replaceChildren(...ideas.map(i => el("option", {value: i.key}, `${i.name}, ${i.reward}x`)));
+    if (!ideas.some(i => i.key === insightKey)) insightKey = (closest(ideas)[0] ?? ideas[0])?.key;
     pick.value = insightKey;
     $("in-body").hidden = false;
     showRates();
@@ -1069,8 +1128,8 @@
 
   function showRates() {
     const rates = insightRun.conditional_rates.filter(r => r.idea_key === insightKey);
-    const periods = {morning: "09:30–11:30", midday: "11:31–13:30", afternoon: "13:31–close"};
-    rates.sort((a,b) => periods[a.time_of_day].localeCompare(periods[b.time_of_day]) || a.side.localeCompare(b.side));
+    const periods = {morning: "9:30 to 11:30", midday: "11:31 to 1:30", afternoon: "1:31 to close"}, order = Object.keys(periods);
+    rates.sort((a,b) => order.indexOf(a.time_of_day) - order.indexOf(b.time_of_day) || a.side.localeCompare(b.side));
     const base = rates[0], cash = cents => (cents / 100).toLocaleString("en-US", {style: "currency", currency: "USD"});
     $("in-replay").disabled = !base;
     $("in-baseline").textContent = base ? "All trades · " + pct(base.baseline_rate) + " profitable · " +
@@ -1115,15 +1174,18 @@
   };
   function show() {
     const name = location.hash.slice(1) || "start";
+    places[screen] = scrollY;
     if (screen === "playback") Historical.hide();
     screen = screens[name] ? name : "overview";
     document.body.classList.toggle("starting", screen === "start");
     all("main")[0].inert = !ready && screen !== "start";
     all("main > section").forEach(s => (s.hidden = s.id !== screen));
     all(".tabs a").forEach(a => (a.hash === "#" + screen ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    scrollTo(0, 0);
+    $("rp-back").hidden = !$("rp-back").dataset.to;
+    document.title = (screen === "start" ? "" : title(screen) + ", ") + "Trading Research";
     if (ready) screens[screen]();
     else loading(screen, true);
+    scrollTo(0, places[screen] ?? 0);
   }
 
   const menu = open => {
@@ -1131,7 +1193,11 @@
     $("menu").setAttribute("aria-expanded", String(open));
   };
   $("menu").onclick = () => menu($("menu").getAttribute("aria-expanded") === "false");
-  $("tabs").onclick = event => event.target.hash && menu(false);
+  $("tabs").onclick = event => {
+    if (!event.target.hash) return;
+    menu(false);
+    delete $("rp-back").dataset.to;
+  };
 
   let resize = 0;
   addEventListener("resize", () => {
@@ -1140,11 +1206,11 @@
   });
   document.fonts.ready.then(Charts.repaint);
   addEventListener("hashchange", () => {
-    warn();
+    if ($("retry").hidden) warn();
     show();
   });
 
-  const load = (key, path) => call(path).then(value => (data[key] = value)).catch(error => warn(error.message));
+  const load = (key, path) => call(path).then(value => (data[key] = value)).catch(error => warn(error.message, true));
   show();
   if (screen === "start") $("st-open").focus({focusVisible: false});
   Promise.all([load("search", "evidence/search"), load("lab", "lab/status"), load("firms", "firms"), load("desk", "desk/state")]).then(() => {

@@ -18,8 +18,8 @@ ASSETS = {
     "/historical.css": ("futures/historical.css", "text/css"),
     "/scout.js": ("futures/scout.js", "text/javascript"),
     "/scout.css": ("futures/scout.css", "text/css"),
-    **{"/" + name: ("dist/" + name, "font/woff2")
-       for name in ("plex-sans.woff2", "plex-medium.woff2", "plex-mono.woff2")},
+    "/geist.woff2": ("futures/geist.woff2", "font/woff2"),
+    "/plex-mono.woff2": ("dist/plex-mono.woff2", "font/woff2"),
 }
 
 def _scout_change(action, value):

@@ -24,7 +24,7 @@
     if (value == null) return "—";
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
     }).format(date) + " ET";
   };
   const tradeCount = (idea) => number(idea.trades ?? idea.trade_count);
@@ -32,7 +32,7 @@
   function build() {
     root.replaceChildren(
       el("div", {class: "hist-head"},
-        el("div", {}, el("span", {class: "hist-eyebrow"}, "SAVED TESTS · PRICE HISTORY"), el("h1", {}, "Historical replay"),
+        el("div", {}, el("h1", {}, "Replay"),
           el("p", {}, "Replay finished ideas on historical NQ bars. Fills use simulated MNQ sizing.")),
         el("span", {class: "hist-badge"}, "NQ historical · MNQ simulated")),
       el("div", {class: "hist-toolbar"},
@@ -42,8 +42,8 @@
           el("span", {id: "hist-trade-label", "aria-live": "polite"}, "Choose an idea"),
           el("button", {id: "hist-next", type: "button", "aria-label": "Next trade"}, "→")),
         el("label", {}, "Speed", el("select", {id: "hist-speed", "aria-label": "Playback speed"},
-          el("option", {value: "0.5"}, "½×"), el("option", {value: "1", selected: "selected"}, "1×"),
-          el("option", {value: "2"}, "2×"), el("option", {value: "4"}, "4×")))),
+          el("option", {value: "0.5"}, "0.5x"), el("option", {value: "1", selected: "selected"}, "1x"),
+          el("option", {value: "2"}, "2x"), el("option", {value: "4"}, "4x")))),
       el("div", {class: "hist-chart-wrap"}, el("canvas", {id: "hist-chart", "data-h": "410", role: "img", "aria-label": "Historical OHLC bars revealed through the selected replay point"}),
         el("div", {id: "hist-empty", class: "hist-empty"}, "Choose a finished idea with saved trades to begin.")),
       el("div", {class: "hist-controls"},
@@ -174,7 +174,7 @@
     if (!$("hist-chart")) build();
     $("hist-speed").value = "1";
     const select = $("hist-idea");
-    select.replaceChildren(...state.items.map(idea => el("option", {value: idea.key}, `${idea.name} · ${idea.reward}× · ${idea.trades} trades`)));
+    select.replaceChildren(...state.items.map(idea => el("option", {value: idea.key}, `${idea.name}, ${idea.reward}x, ${idea.trades} trades`)));
     if (!state.items.length) {
       for (const node of root.querySelectorAll("button, input, select")) node.disabled = true;
       $("hist-empty").textContent = "No finished ideas with saved trades yet.";
