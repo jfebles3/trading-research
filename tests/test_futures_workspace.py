@@ -3,8 +3,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from importlib.util import find_spec
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -110,6 +112,9 @@ assert ports == [8597]
 """
         subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], check=True, timeout=15)
         self.assertIn('"trading_research.futures.server"', (root / "app.py").read_text(encoding="utf8"))
+        color = re.search(r'^BACK, QUIET = "(#\w+)"', (root / "app.py").read_text(encoding="utf8"), re.M)[1]
+        self.assertIn(f"background: {color}", (root / "assets" / "splash.html").read_text(encoding="utf8"))
+        self.assertIn(f"--bg: {color}", (root / "frontend" / "futures" / "night.css").read_text(encoding="utf8"))
 
     def test_http_allowlist(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
@@ -166,3 +171,20 @@ assert ports == [8597]
                 conn.close()
                 http.shutdown()
                 thread.join()
+
+    @unittest.skipUnless(sys.platform == "win32" and find_spec("webview"), "needs Windows and pywebview")
+    def test_shortcut_carries_the_app_identity(self):
+        root = Path(__file__).parents[1]
+        code = """
+import subprocess, sys
+from pathlib import Path
+import app
+link = Path(sys.argv[1]) / 'Trading Research.lnk'
+shell = lambda script: subprocess.run(['powershell', '-NoProfile', '-Command', script], check=True, capture_output=True, text=True).stdout.strip()
+shell(f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{link}'); $l.TargetPath = 'C:/Windows/notepad.exe'; $l.Save()")
+app.set_app_id('SHGetPropertyStoreFromParsingName', app.ctypes.c_wchar_p(str(link)), None, 2)
+found = shell(f"(New-Object -ComObject Shell.Application).Namespace('{link.parent}').ParseName('{link.name}').ExtendedProperty('System.AppUserModel.ID')")
+assert found == app.APP_ID, found
+"""
+        with TemporaryDirectory() as folder:
+            subprocess.run([sys.executable, "-B", "-c", code, folder], cwd=root, check=True, timeout=60)

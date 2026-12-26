@@ -17,20 +17,19 @@ if not defined PY (
     exit /b 1
 )
 
-set "FIRST="
 if not exist ".venv\Scripts\python.exe" (
     echo First start: installing what the dashboard needs. This takes a minute or two...
     %PY% -m venv .venv || goto failed
-    set "FIRST=1"
 )
 rem Install on the first start, and again whenever an update needs something new.
 ".venv\Scripts\python.exe" -c "import webview" >nul 2>nul || (
     ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q "pywebview>=6.2" || goto failed
 )
-if defined FIRST (
-    rem A desktop shortcut, so next time it's one double-click from the desktop.
-    powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Trading Research.lnk'); $s.TargetPath = '%~dp0start.bat'; $s.WorkingDirectory = '%~dp0'; $s.WindowStyle = 7; $s.IconLocation = '%~dp0assets\icon.ico'; $s.Save()" >nul 2>nul
-    echo Added a "Trading Research" shortcut to your desktop.
+rem Desktop and Start menu shortcuts, so it opens like any other app and can be pinned to the taskbar.
+rem The Start menu copy happens here because Microsoft Store Python can't write to that folder.
+set "MENU=%APPDATA%\Microsoft\Windows\Start Menu\Programs"
+if not exist "%MENU%\Trading Research.lnk" (
+    for /f "delims=" %%i in ('.venv\Scripts\python.exe app.py --install 2^>nul') do copy /y "%%i" "%MENU%" >nul && echo Added "Trading Research" to your desktop and Start menu.
 )
 
 rem Open the dashboard in its own window. pythonw runs it without this black window.

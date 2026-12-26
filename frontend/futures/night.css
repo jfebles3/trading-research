@@ -13,7 +13,7 @@
 
 :root {
   color-scheme: dark;
-  --bg: #090b0d;
+  --bg: #0b0b0c;
   --panel: #13171b;
   --raised: #212930;
   --line: #242c32;
@@ -54,8 +54,9 @@ canvas { display: block; width: 100%; }
 .bad { color: var(--bad); }
 
 /* Navigation on the left, a menu button on small screens */
-.rail { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 22px 14px 18px; background: #0f1316; overflow-y: auto; scrollbar-width: none; }
-.brand { padding: 0 12px; font-size: 16px; font-weight: 600; }
+.rail { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 22px 14px 18px; background: var(--bg); overflow-y: auto; scrollbar-width: none; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 16px; font-weight: 600; }
+.brand svg { width: 22px; height: 22px; flex: none; fill: currentColor; }
 .tabs h2 { margin: 22px 0 5px; padding: 0 12px; color: var(--dim); font-size: 13px; font-weight: 400; }
 .tabs a { display: flex; align-items: center; gap: 11px; padding: 8px 12px; border-radius: 8px; color: var(--dim); text-decoration: none; transition: color .15s, background .15s; }
 .tabs a:hover { color: var(--ink); background: var(--panel); }

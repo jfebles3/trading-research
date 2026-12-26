@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0; overflow: hidden; background: #0b0b0c; } canvas { display: block; width: 100vw; height: 100vh; }</style>
+<canvas aria-label="Trading Research is opening" role="img"></canvas>
+<script>
+// Prints a made-up chart until app.py calls finish(), then folds it into the logo.
+const canvas = document.querySelector("canvas"), c = canvas.getContext("2d"), UP = "#ffffff", DOWN = "#6a6a6f";
+const LOGO = [[15, 22, 30, 46, 54], [32, 8, 15, 40, 48], [49, 15, 22, 35, 45]];  // center, high, body top, body bottom, low on a 64 grid, as in candles.ico
+const SHOWN = 34, STEP = 1.4 / SHOWN, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const part = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a))), soft = x => x * x * (3 - 2 * x), out = x => 1 - (1 - x) ** 3;
+const mix = (a, b, k) => a + (b - a) * k, rand = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+const clock = () => performance.now() / 1000, begun = clock(), candles = [];
+let fold = 1e9;  // when the ending starts, not yet known
+
+function price(i) {
+  while (candles.length <= i) {
+    const n = candles.length, open = candles[n - 1]?.close ?? .3, pull = n < SHOWN ? .012 : (.5 - open) * .06;
+    const close = Math.max(.05, Math.min(.95, open + (rand(n, 3) - .5) * .2 + pull));
+    candles.push({open, close, high: Math.max(open, close) + rand(n, 5) * .06, low: Math.min(open, close) - rand(n, 7) * .06});
+  }
+  return candles[i];
+}
+
+function draw(x, high, top, bottom, low, width, wick, round, color) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.rect(x - wick / 2, high, wick, low - high);
+  c.roundRect(x - width / 2, top, width, Math.max(1, bottom - top), Math.min(round, (bottom - top) / 2));
+  c.fill();
+}
+
+function frame() {
+  const w = innerWidth, h = innerHeight, r = devicePixelRatio, t = clock() - begun, k = Math.min(w, h) * .34 / 48;
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) { canvas.width = Math.round(w * r); canvas.height = Math.round(h * r); }
+  c.setTransform(r, 0, 0, r, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.globalAlpha = 1 - part(t, fold + 1.15, fold + 1.35);
+  if (still || t >= fold + .8) {
+    const s = k * (1 + .05 * Math.sin(Math.PI * part(t, fold + .8, fold + 1.05)));
+    for (const [x, ...y] of LOGO) draw(w / 2 + (x - 32) * s, ...y.map(v => h / 2 + (v - 32) * s), 12 * s, 3.5 * s, 2 * s, UP);
+  } else {
+    const head = Math.min(t, fold) / STEP, first = Math.max(0, head - SHOWN), gap = w / (SHOWN + 1), y = v => h * (.84 - .66 * v);
+    let last = .3;
+    for (let i = Math.floor(first); i <= head; i++) {
+      const p = price(i), g = part(t, i * STEP, i * STEP + .35), now = mix(p.open, p.close, out(g)) + (g < 1 ? Math.sin(t * 40 + i) * .02 : 0);
+      const late = rand(i, 9) * .18, m = soft(part(t, fold + late, fold + late + .6)), to = LOGO[Math.min(2, Math.floor(Math.max(0, i - first) / SHOWN * 3))];
+      const top = Math.max(p.open, now), low = Math.min(p.open, now), move = (from, at) => mix(from, h / 2 + (to[at] - 32) * k, m);
+      last = now;
+      draw(mix((i + 1 - first) * gap, w / 2 + (to[0] - 32) * k, m), move(y(mix(top, p.high, g)), 1), move(y(top), 2), move(y(low), 3), move(y(mix(low, p.low, g)), 4),
+        mix(gap * .62, 12 * k, m), mix(Math.max(1, gap * .12), 3.5 * k, m), mix(gap * .08, 2 * k, m), m > .6 || p.close >= p.open ? UP : DOWN);
+    }
+    c.globalAlpha = .7 * (1 - part(t, fold, fold + .2));
+    c.strokeStyle = UP;
+    c.setLineDash([8, 10]);
+    c.beginPath(); c.moveTo(0, y(last)); c.lineTo(w, y(last)); c.stroke();
+    c.setLineDash([]);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Starts the ending, once a full screen of candles has printed, and says how many seconds it needs.
+function finish() {
+  if (still) return 0;
+  const t = clock() - begun;
+  fold = Math.max(t, 1.5);
+  return fold + 1.35 - t;
+}
+</script>
