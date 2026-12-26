@@ -28,6 +28,14 @@
     return wrap;
   };
   const value = (form, name) => form.elements.namedItem(name).value.trim();
+  function ruleText(rule) {
+    if (/^touch_gap_/.test(rule.field)) return `price returns to a ${rule.timeframe} ${rule.operator === "gt" ? "bullish" : "bearish"} fair value gap`;
+    const [, action, period, edge] = /^(close_vs|reject|retest)_([a-z]+\d*)_(high|low)$/.exec(rule.field) || [];
+    if (!action || rule.value) return `${rule.field} ${rule.operator.replaceAll("_", " ")} ${rule.value} ${rule.unit} on ${rule.timeframe}`;
+    const level = `${{previous: "yesterday's", overnight: "the overnight"}[period] || `the first ${period.slice(7)} minutes'`} ${edge}`;
+    const way = rule.operator === "gt" ? "above" : "below";
+    return `${rule.timeframe} candle ${{close_vs: `closes ${way}`, reject: `pushes past and closes back ${way}`, retest: `retests and closes ${way}`}[action]} ${level}`;
+  }
   function sourceCard(card, onDismiss, onArchive) {
     const article = $("article", "scout-card");
     const head = $("header", "scout-card-head");
@@ -50,10 +58,14 @@
     head.append(title, actions);
     const detail = $("div", "scout-detail"); detail.hidden = true;
     const link = safeLink(card.source_url, card.source_url);
-    const conditions = (card.entry?.conditions || []).map(rule => `${rule.field} ${rule.operator.replaceAll("_", " ")} ${rule.value} ${rule.unit} on ${rule.timeframe}`).join("; ");
+    const conditions = (card.entry?.conditions || []).map(ruleText).join("; ");
+    const both = card.entry?.side === "both" ? " Shorts mirror it." : "";
+    const extra = card.stop?.value ? `${card.stop.value} ${card.stop.unit} past` : "Past";
+    const gap = /^touch_gap_/.test(card.entry?.conditions?.[0]?.field);
+    const stop = {candle: `${extra} the ${gap ? "gap's first" : "signal"} candle`, range: `${extra} the far side of the ${gap ? "gap" : "range"}`}[card.stop?.type] || `${card.stop?.value} ${card.stop?.unit}`;
     const rows = [
-      ["Mechanism", card.mechanism], ["Entry", `${card.entry?.side || ""}: ${conditions}`],
-      ["Stop", `${card.stop?.value} ${card.stop?.unit}`], ["Exit", card.exit?.type === "session_close" ? "Session close" : `${card.exit?.type}: ${card.exit?.value} ${card.exit?.unit}`],
+      ["Mechanism", card.mechanism], ["Entry", `${both ? "long" : card.entry?.side || ""}: ${conditions}.${both}`],
+      ["Stop", stop], ["Exit", card.exit?.type === "session_close" ? "Session close" : card.exit?.type === "risk_multiple" ? `${card.exit.value} times the risk` : `${card.exit?.type}: ${card.exit?.value} ${card.exit?.unit}`],
       ["Data needed", card.data_requirements], ["Cost hurdle", card.cost_hurdle], ["Falsification", card.falsification], ["Closest idea", card.closest_existing_idea],
     ];
     const dl = $("dl", "scout-review");

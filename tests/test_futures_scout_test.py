@@ -62,3 +62,102 @@ class ScoutTestEngineTests(TestCase):
         with patch("trading_research.futures.scout_test.history.load", return_value=(days(), [])):
             with self.assertRaisesRegex(ValueError, "attempts"):
                 scout_test.evaluate(card(), attempts=0, directory="unused")
+
+
+def bars(*rows):
+    """One-minute bars from (open, high, low, close) ticks."""
+    start = datetime(2020, 1, 2, 14, 30, tzinfo=timezone.utc)
+    return SimpleNamespace(date=date(2020, 1, 2), bars=tuple(Bar(start + timedelta(minutes=i), "MNQH20", *row) for i, row in enumerate(rows)))
+
+
+def level_card(field, operator, side="long", stop="candle", leave=("risk_multiple", 2, "r")):
+    out = card()
+    out["entry"] = dict(side=side, conditions=[dict(field=field, operator=operator, value=0, unit="ticks", timeframe="1m")])
+    out["stop"] = dict(type=stop, value=0 if stop != "fixed" else 8, unit="ticks")
+    out["exit"] = dict(zip(("type", "value", "unit"), leave))
+    return scout_test.validate(out)
+
+
+class LevelEntries(TestCase):
+    PRIOR = dict(high=100, low=50, night_high=100, night_low=50)
+
+    def trade(self, day, card, prior=PRIOR):
+        found = scout_test._trade(day, prior, card)
+        return found and (found[0], found[1], found[2]["entry"]["side"])
+
+    def test_a_sweep_closes_back_and_puts_the_stop_past_all_of_it(self):
+        day = bars((60, 62, 58, 60), (60, 60, 40, 45), (45, 48, 44, 47), (47, 56, 46, 55), (55, 90, 54, 88))
+        for field in ("reject_previous_low", "reject_overnight_low"):
+            self.assertEqual(self.trade(day, level_card(field, "gt")), (4, 15, "long"))  # low 40, fill 55
+        costs = scout_test.study.COSTS["MNQ"]
+        fill = costs["fee_cents"] + (costs["slippage_ticks"] + (costs["spread_ticks"] + 1) // 2) * 50
+        found = scout_test._trade(day, self.PRIOR, level_card("reject_previous_low", "gt"))
+        self.assertEqual(scout_test._one_day(day, found), 30 * 50 - 2 * fill)  # twice the 15 tick risk
+        self.assertIsNone(self.trade(day, level_card("reject_previous_low", "gt"), {}))  # level unknown
+
+    def test_a_retest_needs_a_break_first(self):
+        broke = bars((95, 98, 94, 97), (97, 108, 96, 106), (106, 107, 99, 104), (104, 105, 103, 104))
+        self.assertEqual(self.trade(broke, level_card("retest_previous_high", "gt")), (3, 5, "long"))
+        always_above = bars((110, 112, 108, 111), (111, 112, 105, 106), (106, 107, 99, 104), (104, 105, 103, 104))
+        self.assertIsNone(self.trade(always_above, level_card("retest_previous_high", "gt")))
+
+    def test_both_sides_take_the_first_signal_only(self):
+        both = level_card("close_vs_opening5_high", "gt", "both", "range")
+        quiet = [(100, 105, 95, 100)] * 5
+        self.assertEqual(self.trade(bars(*quiet, (100, 101, 90, 92), (92, 93, 80, 82)), both), (6, 13, "short"))
+        self.assertEqual(self.trade(bars(*quiet, (100, 110, 99, 108), (108, 109, 80, 82), (82, 83, 81, 82)), both), (6, 13, "long"))
+        self.assertIsNone(self.trade(bars(*quiet, (100, 105, 95, 100), (100, 101, 99, 100)), both))
+        pokes = level_card("reject_opening5_low", "gt", "both")
+        self.assertIsNone(self.trade(bars(*quiet, (100, 110, 90, 100), (100, 101, 99, 100)), pokes))
+
+    def test_a_gap_fills_at_its_edge_and_never_wins_on_that_bar(self):
+        # Candle 1 is 100 to 104 and candle 3 is 108 to 115, so the gap runs from 104 to 108
+        formed = [(100, 104, 100, 103), (103, 112, 103, 111), (111, 115, 108, 114)]
+        touch = bars(*formed, (114, 120, 108, 110), (110, 130, 106, 112), (112, 113, 111, 112), (112, 140, 111, 139))
+        for stop, risk in (("range", 4), ("candle", 8), ("fixed", 8)):
+            card = level_card("touch_gap_high", "gt", stop=stop)
+            found = scout_test._trade(touch, {}, card)
+            self.assertEqual((found[0], found[1], found[3]), (4, risk, 108))  # trading at 108 exactly is not a fill
+            costs = scout_test._one_day(touch, found) - 2 * risk * 50
+            self.assertLess(costs, 0)
+        stopped = bars(*formed, (114, 130, 99, 129), (129, 140, 128, 139))
+        self.assertLess(scout_test._one_day(stopped, scout_test._trade(stopped, {}, level_card("touch_gap_high", "gt"))), -8 * 50)
+        early = bars(*formed, (114, 130, 106, 107), (107, 108, 103, 104))  # its high came first, so the target is not counted
+        self.assertLess(scout_test._one_day(early, scout_test._trade(early, {}, level_card("touch_gap_high", "gt", stop="range"))), 0)
+        self.assertIsNone(scout_test._trade(bars(*formed), {}, level_card("touch_gap_high", "gt")))
+        flipped = bars(*((-o, -low, -high, -c) for o, high, low, c in ((b.open_ticks, b.high_ticks, b.low_ticks, b.close_ticks) for b in touch.bars)))
+        both = level_card("touch_gap_high", "gt", side="both")
+        for day, side in ((touch, "long"), (flipped, "short")):
+            self.assertEqual(self.trade(day, both), (4, 8, side))
+        self.assertEqual(scout_test._one_day(touch, scout_test._trade(touch, {}, both)), scout_test._one_day(flipped, scout_test._trade(flipped, {}, both)))
+
+    def test_impossible_rules_are_refused(self):
+        with self.assertRaises(ValueError):
+            level_card("touch_gap_high", "gt", side="short")
+        value = level_card("touch_gap_high", "gt")
+        value["entry"]["conditions"].append(card()["entry"]["conditions"][0])
+        with self.assertRaisesRegex(ValueError, "only condition"):
+            scout_test.validate(value)
+        with self.assertRaises(ValueError):
+            level_card("reject_previous_low", "lt")
+        with self.assertRaises(ValueError):
+            level_card("close_vs_opening45_high", "gt")
+        value = card()
+        value["entry"]["side"] = "both"
+        with self.assertRaisesRegex(ValueError, "mirror"):
+            scout_test.validate(value)
+        value = card()
+        value["stop"] = dict(type="range", value=0, unit="ticks")
+        with self.assertRaisesRegex(ValueError, "level"):
+            scout_test.validate(value)
+
+    def test_the_whole_screen_runs_with_overnight_levels_and_ignores_a_contract_roll(self):
+        sample = days()
+        contexts = [SimpleNamespace(night_high=d.bars[0].open_ticks + 1, night_low=0) for d in sample]
+        with patch("trading_research.futures.scout_test.history.load", return_value=(sample, [])), \
+                patch("trading_research.futures.scout_test.setups.market", return_value=(sample, contexts)):
+            result = scout_test.evaluate(level_card("close_vs_overnight_high", "gt"), attempts=5, directory="unused")
+        self.assertEqual(result["trades"], 568 - scout_test.study.TRAIN - scout_test.study.PURGE)
+        rolled = [SimpleNamespace(date=d.date, bars=tuple(Bar(b.at, f"C{n}", 200 + n, 204 + n, 199 + n, 202 + n) for b in d.bars)) for n, d in enumerate(sample)]
+        with patch("trading_research.futures.scout_test.history.load", return_value=(rolled, [])):
+            self.assertEqual(scout_test.evaluate(level_card("close_vs_previous_low", "gt"), attempts=5, directory="unused")["trades"], 0)

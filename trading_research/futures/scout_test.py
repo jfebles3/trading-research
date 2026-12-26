@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from statistics import mean, stdev
 
-from . import history, lab, prop, scout, study
+from . import history, lab, prop, scout, setups, study
 
 
 def validate(card):
@@ -56,20 +56,35 @@ def _series(day, timeframe):
     return out
 
 
+def _level(period, edge, day, index, prior):
+    """The price of a level at this bar, or None before it is known."""
+    if not period.startswith("opening"):
+        return prior.get(edge if period == "previous" else "night_" + edge)
+    width = int(period.removeprefix("opening"))
+    if index < width:
+        return None
+    return max(b.high_ticks for b in day.bars[:width]) if edge == "high" else min(b.low_ticks for b in day.bars[:width])
+
+
 def _condition(rule, current, previous, day, index, prior):
     field = rule["field"]
-    if field.startswith("close_vs_"):
-        edge = field.rsplit("_", 1)[1]
-        if "opening15" in field:
-            if index < 15:
-                return False
-            opening = day.bars[:15]
-            reference = max(b.high_ticks for b in opening) if edge == "high" else min(b.low_ticks for b in opening)
-        else:
-            reference = prior.get(edge)
+    if at := scout.level(field):
+        action, period, edge = at
+        reference = _level(period, edge, day, index, prior)
         if reference is None:
             return False
         got = current["close"] - reference
+        if action != "close_vs":
+            up = 1 if rule["operator"] == "gt" else -1
+            touch = up * (current["low" if up > 0 else "high"] - reference)
+            if up * got <= 0 or touch > 0:
+                return False
+            if action == "reject":
+                return touch < 0
+            # A retest needs a finished break: the session was on the near side once, and the last candle closed beyond.
+            earlier = day.bars[:index + 1 - int(rule["timeframe"][:-1])]
+            return (previous is not None and up * (previous["close"] - reference) > 0
+                    and any(up * (p - reference) <= 0 for p in (day.bars[0].open_ticks, *(b.close_ticks for b in earlier))))
     elif rule["timeframe"] == "prior_session":
         got = prior.get("high" if field == "prior_high" else "low" if field == "prior_low" else field)
     elif field == "prior_high":
@@ -126,23 +141,100 @@ def _signals(day, prior, card):
     return out
 
 
-def _one_day(day, prior, card, *, extra_slip=0, signals=None):
-    if signals is None:
-        signals = _signals(day, prior, card)
-    if not signals:
+def _sides(card):
+    """The one-sided rules in a card. A two-sided card is written for longs and mirrored for shorts."""
+    if card["entry"]["side"] != "both":
+        return [card]
+    swap = {"high": "low", "low": "high", "gt": "lt", "lt": "gt"}
+    mirrored = [dict(rule, field=rule["field"].rsplit("_", 1)[0] + "_" + swap[scout.level(rule["field"])[2]],
+                     operator=swap[rule["operator"]], value=-rule["value"]) for rule in card["entry"]["conditions"]]
+    return [dict(card, entry=dict(side="long", conditions=card["entry"]["conditions"])),
+            dict(card, entry=dict(side="short", conditions=mirrored))]
+
+
+def _risk(day, start, prior, card):
+    """Stop distance in ticks from the fill, or None when the fill is already past the stop."""
+    stop = card["stop"]
+    ticks = _ticks(stop["value"], stop["unit"])
+    if stop["type"] == "fixed":
+        return ticks
+    up = 1 if card["entry"]["side"] == "long" else -1
+    far = "low_ticks" if up > 0 else "high_ticks"
+    rule = card["entry"]["conditions"][0]
+    action, period, edge = scout.level(rule["field"]) or ("", "", "")
+    if stop["type"] == "range":
+        extreme = _level(period, "low" if up > 0 else "high", day, start - 1, prior)
+        if extreme is None:
+            return None
+    else:
+        first = start - int(rule["timeframe"][:-1])
+        if action == "reject":  # a sweep can last several candles, and the stop belongs past all of it
+            reference = _level(period, edge, day, start - 1, prior)
+            while first and up * (getattr(day.bars[first - 1], far) - reference) < 0:
+                first -= 1
+        extreme = up * min(up * getattr(b, far) for b in day.bars[first:start])
+    distance = up * (day.bars[start].open_ticks - extreme) + ticks
+    return distance if distance > 0 else None
+
+
+def _gap_touch(day, rule):
+    """First return to a fair value gap as (bar index, limit fill, far edge, first candle's extreme), or None."""
+    up, near, far = (1, "low", "high") if rule["operator"] == "gt" else (-1, "high", "low")
+    width = int(rule["timeframe"][:-1])
+    candles, gaps = [values for _, values in _series(day, rule["timeframe"])], []
+    for i, bar in enumerate(day.bars):
+        # A limit order counts as filled only when price trades through it, and never before the third candle closes.
+        if hit := [g for g in gaps if up * (getattr(bar, near + "_ticks") - g[0]) < 0]:
+            edge, other, extreme = max(hit, key=lambda g: up * g[0])
+            return i, up * min(up * edge, up * bar.open_ticks), other, extreme
+        done = (i + 1) // width
+        if (i + 1) % width == 0 and done >= 3:
+            first, third = candles[done - 3], candles[done - 1]
+            if up * (third[near] - first[far]) > 0:
+                gaps.append((third[near], first[far], first[near]))
+    return None
+
+
+def _gap_trade(day, card):
+    found = [(hit, one) for one in _sides(card) if (hit := _gap_touch(day, one["entry"]["conditions"][0]))]
+    if not found or (len(found) == 2 and found[0][0][0] == found[1][0][0]):
+        return None
+    (start, fill, other, extreme), one = min(found, key=lambda f: f[0][0])
+    stop = one["stop"]
+    risk = _ticks(stop["value"], stop["unit"])
+    if stop["type"] != "fixed":
+        risk += (1 if one["entry"]["side"] == "long" else -1) * (fill - (other if stop["type"] == "range" else extreme))
+    return (start, risk, one, fill) if risk > 0 else None
+
+
+def _trade(day, prior, card):
+    """The session's one trade as (bar index, stop distance, one-sided rule), or None. A gap trade adds its limit fill."""
+    if card["entry"]["conditions"][0]["field"] in scout.GAPS:
+        return _gap_trade(day, card)
+    found = [(signals[0], one) for one in _sides(card) if (signals := _signals(day, prior, one))]
+    if not found or (len(found) == 2 and found[0][0] == found[1][0]):
+        return None  # both sides at once give no direction
+    start, one = min(found, key=lambda f: f[0])
+    risk = _risk(day, start, prior, one)
+    return risk and (start, risk, one)
+
+
+def _one_day(day, trade, *, extra_slip=0):
+    if not trade:
         return 0
+    start, stop_ticks, card, *limit = trade
     side = 1 if card["entry"]["side"] == "long" else -1
-    stop_ticks = _ticks(card["stop"]["value"], card["stop"]["unit"])
     exit_rule = card["exit"]
-    target = exit_rule["value"] if exit_rule["type"] == "fixed_target" else None
-    if target is not None:
-        target = int(target)
+    target = None
+    if exit_rule["type"] == "fixed_target":
+        target = int(exit_rule["value"])
+    elif exit_rule["type"] == "risk_multiple":
+        target = max(1, round(exit_rule["value"] * stop_ticks))
     cost = 2 * (study.COSTS["MNQ"]["fee_cents"] +
                 (study.COSTS["MNQ"]["slippage_ticks"] + (study.COSTS["MNQ"]["spread_ticks"] + 1) // 2 + extra_slip) * 50)
-    # One trade per session, filled next bar open. Stop wins ties within a bar.
-    start = signals[0]
+    # One trade per session, filled next bar open or at a gap's limit price. Stop wins ties within a bar.
     bars = day.bars
-    entry = bars[start].open_ticks
+    entry = limit[0] if limit else bars[start].open_ticks
     leave = bars[-1].close_ticks
     for j in range(start, len(bars)):
         b = bars[j]
@@ -154,7 +246,7 @@ def _one_day(day, prior, card, *, extra_slip=0, signals=None):
         if stopped:
             leave = b.open_ticks if (b.open_ticks <= adverse if side > 0 else b.open_ticks >= adverse) else adverse
             break
-        if won:
+        if won and not (limit and j == start):  # that bar's high may have come before the limit filled
             leave = take
             break
         if exit_rule["type"] == "time_limit" and j - start + 1 >= exit_rule["value"]:
@@ -180,18 +272,23 @@ def evaluate(card, *, attempts, directory):
         raise ValueError(f"need at least {study.TRAIN + study.PURGE + study.TEST} accepted sessions for a walk-forward screen")
     if any(day.date >= history.PROTECTED for day in days):
         raise ValueError("Protected sessions cannot enter Scout")
-    all_trades, stressed_trades, trade_flags = [], [], []
+    nights = {}
+    if any("overnight" in rule["field"] for rule in card["entry"]["conditions"]):
+        nights = {d.date: dict(night_high=c.night_high, night_low=c.night_low) for d, c in zip(*setups.market("MNQ", directory))}
+    all_trades, stressed_trades, risks = [], [], []
     split_reports = []
     for test_start in range(study.TRAIN + study.PURGE, len(days), study.TEST):
         test_end = min(len(days), test_start + study.TEST)
         chosen, stress, fold_trades = [], [], 0
         for i in range(test_start, test_end):
-            prior = _prior(days[i - 1])
-            signals = _signals(days[i], prior, card)
-            trade_flags.append(bool(signals))
-            fold_trades += bool(signals)
-            net = _one_day(days[i], prior, card, signals=signals)
-            stressed = net - 100 if signals else 0  # One extra 50-cent tick per fill.
+            # Yesterday's prices belong to another contract after a roll, so they are not levels today.
+            joined = days[i].bars[0].symbol == days[i - 1].bars[0].symbol
+            prior = {**(_prior(days[i - 1]) if joined else {}), **nights.get(days[i].date, {})}
+            trade = _trade(days[i], prior, card)
+            risks.append(trade[1] if trade else 0)
+            fold_trades += bool(trade)
+            net = _one_day(days[i], trade)
+            stressed = net - 100 if trade else 0  # One extra 50-cent tick per fill.
             chosen.append(net)
             stress.append(stressed)
             all_trades.append(net)
@@ -199,18 +296,18 @@ def evaluate(card, *, attempts, directory):
         split_reports.append({"start": str(days[test_start].date), "end": str(days[test_end - 1].date),
                               "sessions": test_end - test_start, "net_cents": sum(chosen),
                               "stressed_net_cents": sum(stress), "trades": fold_trades})
-    trade_count = sum(trade_flags)
+    trade_count = sum(map(bool, risks))
     net = sum(all_trades)
     stressed_net = sum(stressed_trades)
     # Existing prop career simulator includes evaluation resets, funded payout rules and fees.
     prop_days = []
-    for v, traded in zip(stressed_trades, trade_flags):
-        stop_loss = -_ticks(card["stop"]["value"], card["stop"]["unit"]) * 50
+    for v, risk in zip(stressed_trades, risks):
+        stop_loss = -risk * 50
         fee_and_slip = 2 * (study.COSTS["MNQ"]["fee_cents"] +
                             (study.COSTS["MNQ"]["slippage_ticks"] +
                              (study.COSTS["MNQ"]["spread_ticks"] + 1) // 2 + 1) * 50)
-        low = min(v, stop_loss - fee_and_slip, 0) if traded else 0
-        prop_days.append(prop.Day(v, low, max(v, 0), int(traded)))
+        low = min(v, stop_loss - fee_and_slip, 0) if risk else 0
+        prop_days.append(prop.Day(v, low, max(v, 0), int(bool(risk))))
     prop_result = prop.career(prop_days, prop.PRESETS[prop.FIRM], size=1)
     simulated = prop.simulate(prop_days, prop.PRESETS[prop.FIRM], size=1)
     shuffled, blocks = lab._resample(stressed_trades, seed=41)

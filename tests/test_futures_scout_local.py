@@ -8,7 +8,7 @@ from unittest.mock import patch
 from trading_research.futures import mnq_library, scout, scout_local, scout_night as night, scout_sources, scout_test
 
 TEXT = "MNQ: buy a 5-minute close above yesterday's high. Risk 20 points and aim for 2R."
-REPLY = dict(complete=True, other_conditions=False, side="long", level="previous_high", close="above", minutes=5, stop=20, stop_unit="points",
+REPLY = dict(complete=True, other_conditions=False, side="long", action="close_beyond", level="previous_high", close="above", minutes=5, stop=20, stop_unit="points",
              exit=2, exit_unit="risk_multiple", entry_quote="buy a 5-minute close above yesterday's high", stop_quote="Risk 20 points", exit_quote="aim for 2R")
 
 
@@ -33,8 +33,39 @@ class Reader(TestCase):
                         dict(stop_quote="Risk 20 points."), dict(exit_quote=""), dict(exit_quote="aim for")):
             self.assertIsNone(self.read(**changes), changes)
 
+    def test_two_sided_sweep_with_a_stop_past_the_candle(self):
+        text = ("NQ opening range: the first 15 minutes. Short when a 5-minute bar sweeps the range high and closes back below it, long when it sweeps "
+                "the range low and closes back above it. Stop two ticks past the sweep bar. Target 2R.")
+        reply = dict(side="both", action="reject", level="opening_low", close="above", stop=0, stop_unit="signal_candle", exit=2, exit_unit="risk_multiple",
+                     entry_quote=text[text.index("Short"):text.index(". Stop")], stop_quote="Stop two ticks past the sweep bar", exit_quote="Target 2R")
+        got = self.read(text, **reply)
+        self.assertEqual(got["rule"], dict(field="reject_opening15_low", operator="gt", value=0, unit="ticks", timeframe="5m"))
+        self.assertEqual((got["side"], got["stop"], got["exit"]), ("both", dict(type="candle", value=2, unit="ticks"), dict(type="risk_multiple", value=2, unit="r")))
+        scout_test.validate(scout_sources.proposal("Post", "https://example.test/a", got["rule"], got["side"], got["stop"], got["exit"], "Local AI read"))
+        self.assertIsNone(self.read(text, **{**reply, "side": "long"}))
+        self.assertIsNone(self.read(text, **{**reply, "level": "opening_high"}))
+        self.assertIsNone(self.read(text.replace("first 15 minutes", "opening minutes"), **reply))  # no stated length
+        self.assertIsNone(self.read(text + " Then wait for a retest.", **reply))
+        faded = "NQ: short a 5-minute close above yesterday's high, buy a 5-minute close below yesterday's low. Risk 20 points and aim for 2R."
+        self.assertIsNone(self.read(faded, side="both", entry_quote=faded[4:faded.index(". Risk")]))
+
+    def test_a_fair_value_gap_return(self):
+        text = "NQ: buy when price returns to a bullish 5-minute fair value gap. Stop one tick below candle 1. Target 2R."
+        reply = dict(entry_quote="buy when price returns to a bullish 5-minute fair value gap", stop_quote="Stop one tick below candle 1", exit_quote="Target 2R", stop=0, stop_unit="first_candle")
+        got = self.read(text, **reply)
+        self.assertEqual(got["rule"], dict(field="touch_gap_high", operator="gt", value=0, unit="ticks", timeframe="5m"))
+        self.assertEqual((got["side"], got["stop"]), ("long", dict(type="candle", value=1, unit="ticks")))
+        proposal = scout_sources.proposal("Post", "https://example.test/a", got["rule"], got["side"], got["stop"], got["exit"], "Local AI read")
+        self.assertEqual(scout_test.validate(proposal)["closest_existing_idea"], "Fair value gap")
+        for change in (dict(minutes=1), dict(side="short"), dict(stop_quote="Stop one tick below")):
+            self.assertIsNone(self.read(text, **{**reply, **change}), change)
+        self.assertIsNone(self.read(text.replace("bullish", "bearish"), **{**reply, "entry_quote": reply["entry_quote"].replace("bullish", "bearish")}))
+        for extra in (" Needs a market structure shift.", " Trade 10:00 to 11:00.", " Confirm with order flow."):
+            self.assertIsNone(self.read(text + extra, **reply))
+            self.assertFalse(self.asked, extra)
+
     def test_unsupported_sources_never_reach_the_model(self):
-        for text in (TEXT.replace("MNQ", "ES"), TEXT + " Only above VWAP.", TEXT + " Sell the mirror image.", TEXT + " Trail the rest.", TEXT + " Final target 60."):
+        for text in (TEXT.replace("MNQ", "ES"), TEXT + " Only above VWAP.", TEXT + " Trail the rest.", TEXT + " Final target 60."):
             self.assertIsNone(self.read(text))
             self.assertFalse(self.asked, text)
 
@@ -90,5 +121,6 @@ class Library(TestCase):
 
     def test_only_plain_public_links_are_published(self):
         self.assertEqual(mnq_library.public_url("https://github.com/a/b?token=x"), "https://github.com/a/b")
+        self.assertEqual(mnq_library.public_url("https://youtu.be/aB3_-567890"), "https://youtu.be/aB3_-567890")
         for url in ("http://github.com/a", "https://user@github.com/a", "https://evil.test/a", "https://github.com/a)b"):
             self.assertEqual(mnq_library.public_url(url), "")

@@ -59,12 +59,18 @@ class ScoutSourceTests(TestCase):
                                      "description": "No explicit trade rule."}]}).encode()
         atom = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title>
           <link href="https://example.test/three"/><summary>No rule.</summary></entry></feed>'''
-        html = b'<html><a href="/script/abc/">Idea</a></html>'
-        with patch.object(scout_sources, "_get", side_effect=[rss, api, atom, html]) as get:
+        hits = json.dumps({"items": [{"id": {"videoId": "aB3_-567890"}}, {"id": {"videoId": "bB3_-567890"}}]}).encode()
+        videos = json.dumps({"items": [
+            {"id": "aB3_-567890", "snippet": {"title": "Range video", "description": "Stop < 10 points,\ntarget 20 points."}},
+            {"id": "bB3_-567890", "snippet": {"title": "Advert", "description": "Join my group."}}]}).encode()
+        with patch.object(scout_sources, "_get", side_effect=[rss, api, atom, hits, videos]) as get, \
+                patch.object(scout_sources, "credential", return_value="secret-key"):
             found = scout_sources.discover(10)
-        self.assertEqual(get.call_count, 4)
+        self.assertEqual(get.call_count, 5)
         self.assertEqual([row["url"] for row in found], ["https://example.test/one", "https://example.test/two",
-                                                         "https://example.test/three", "https://www.tradingview.com/script/abc/"])
+                                                         "https://example.test/three", "https://youtu.be/aB3_-567890"])
+        self.assertIn("Stop < 10 points, target 20", found[3]["excerpt"])
+        self.assertNotIn("secret-key", str([c.args[0] for c in get.call_args_list]) + str(found))
         self.assertIsNone(found[0]["card"])  # feed text lacks both explicit risk distances
         self.assertNotIn("error", found[0])
 
@@ -75,3 +81,15 @@ class ScoutSourceTests(TestCase):
             rows = scout_sources.discover(2)
         self.assertEqual(len(rows), 2)
         self.assertTrue(all(row.get("error") and row["card"] is None for row in rows))
+
+    def test_youtube_needs_a_key_and_never_leaks_it(self):
+        with patch.object(scout_sources, "_get", side_effect=OSError("secret-key")), \
+                patch.object(scout_sources, "credential", return_value="secret-key"):
+            self.assertNotIn("secret-key", str(scout_sources.discover(10)))
+        with patch.object(scout_sources, "_get", side_effect=OSError("offline")) as get, \
+                patch.object(scout_sources, "credential", return_value=""):
+            rows = scout_sources.discover(10)
+        self.assertEqual(get.call_count, 3)
+        self.assertIn("YOUTUBE_API_KEY", rows[-1]["reason"])
+        with self.assertRaises(ValueError):
+            scout_sources._get("https://api.github.com/x", "secret-key")

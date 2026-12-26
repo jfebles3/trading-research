@@ -21,7 +21,15 @@ DB = "scout.sqlite3"
 MAX_TEXT = 1000
 MAX_CONDITIONS = 4
 FIELDS = {"open", "high", "low", "close", "volume", "vwap", "range", "prior_high", "prior_low", "session_open"}
-FIELDS.update(f"close_vs_{period}_{edge}" for period in ("previous", "opening15") for edge in ("high", "low"))
+# Price levels a session can trade against, and what a candle can do there. "opening15" is the first 15 minutes' range.
+#   close_vs  closes beyond the level
+#   reject    trades past the level and closes back on the near side (a sweep or failed breakout)
+#   retest    comes back to a level the session already closed beyond, and closes beyond it again
+PERIODS = ("previous", "overnight", "opening5", "opening15", "opening30", "opening60")
+FIELDS.update(f"{action}_{period}_{edge}" for action in ("close_vs", "reject", "retest") for period in PERIODS for edge in ("high", "low"))
+# First return to a three-candle fair value gap. Longs buy at the high edge of a bullish gap, shorts sell at the low edge of a bearish one.
+GAPS = {"touch_gap_high", "touch_gap_low"}
+FIELDS |= GAPS
 OPS = {"gt", "gte", "lt", "lte", "eq", "crosses_above", "crosses_below"}
 UNITS = {"ticks", "points", "contracts", "ratio", "price", "minutes"}
 SCHEMA = """
@@ -54,6 +62,12 @@ def _url(value):
     return value
 
 
+def level(field):
+    """(action, period, edge) for a price level field, or None."""
+    found = re.fullmatch(r"(close_vs|reject|retest|touch)_([a-z]+\d*)_(high|low)", field)
+    return found and found.groups()
+
+
 def _number(value, name, low=-1_000_000, high=1_000_000):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number from {low} to {high}")
@@ -73,38 +87,58 @@ def _rule(value, name):
     timeframe = value["timeframe"]
     if not isinstance(timeframe, str) or not re.fullmatch(r"(?:1|2|3|5|10|15|30|60|240)m|session|prior_session", timeframe):
         raise ValueError(f"{name}.timeframe must be a supported minute interval or session")
+    at = level(field)
+    if at and at[0] != "close_vs":
+        beyond = "gt" if (at[2] == "high") == (at[0] in ("retest", "touch")) else "lt"
+        if value["operator"] != beyond or value["value"] != 0 or value["unit"] != "ticks":
+            raise ValueError(f"{name} must be {field} {beyond} 0 ticks")
     return {"field": field, "operator": value["operator"], "value": _number(value["value"], f"{name}.value"),
             "unit": value["unit"], "timeframe": timeframe}
 
 
 def _exact(card):
     entry = card.get("entry")
-    if not isinstance(entry, dict) or set(entry) != {"side", "conditions"} or entry["side"] not in ("long", "short"):
-        raise ValueError("entry must have side (long/short) and conditions")
+    if not isinstance(entry, dict) or set(entry) != {"side", "conditions"} or entry["side"] not in ("long", "short", "both"):
+        raise ValueError("entry must have side (long/short/both) and conditions")
     conditions = entry["conditions"]
     if not isinstance(conditions, list) or not 1 <= len(conditions) <= MAX_CONDITIONS:
         raise ValueError(f"entry.conditions must contain 1 to {MAX_CONDITIONS} conditions")
+    rules = [_rule(row, f"entry.conditions[{i}]") for i, row in enumerate(conditions)]
+    levels = [level(row["field"]) for row in rules]
+    if entry["side"] == "both" and not all(levels):
+        raise ValueError("A two-sided entry needs price levels it can mirror. Write its conditions for the long side.")
+    if GAPS & {row["field"] for row in rules}:
+        if len(rules) > 1:
+            raise ValueError("A fair value gap must be the only condition")
+        if entry["side"] == "short" and rules[0]["operator"] == "gt" or entry["side"] != "short" and rules[0]["operator"] == "lt":
+            raise ValueError("Longs trade touch_gap_high and shorts touch_gap_low")
     stop, exit_rule = card.get("stop"), card.get("exit")
-    if not isinstance(stop, dict) or set(stop) != {"type", "value", "unit"} or stop["type"] != "fixed":
-        raise ValueError("stop must be {type: fixed, value: positive number, unit: ticks or points}")
-    if stop["unit"] not in ("ticks", "points") or _number(stop["value"], "stop.value", 0.000001, 100_000) <= 0:
+    if not isinstance(stop, dict) or set(stop) != {"type", "value", "unit"} or stop["type"] not in ("fixed", "candle", "range"):
+        raise ValueError("stop must be {type: fixed, candle or range, value, unit: ticks or points}")
+    if stop["type"] == "range" and not levels[0]:
+        raise ValueError("A range stop needs a price level entry")
+    # A candle or range stop sits past that extreme. Its value is the extra distance, which may be zero.
+    if stop["unit"] not in ("ticks", "points") or _number(stop["value"], "stop.value", 0.000001 if stop["type"] == "fixed" else 0, 100_000) < 0:
         raise ValueError("stop must use a positive bounded tick or point distance")
     if not float(stop["value"] * (4 if stop["unit"] == "points" else 1)).is_integer():
         raise ValueError("MNQ stops must resolve to whole ticks")
     if not isinstance(exit_rule, dict) or set(exit_rule) != {"type", "value", "unit"}:
         raise ValueError("exit must have exactly type, value, unit")
-    if exit_rule["type"] not in ("fixed_target", "time_limit", "session_close"):
-        raise ValueError("exit.type must be fixed_target, time_limit, or session_close")
+    if exit_rule["type"] not in ("fixed_target", "risk_multiple", "time_limit", "session_close"):
+        raise ValueError("exit.type must be fixed_target, risk_multiple, time_limit, or session_close")
     if exit_rule["type"] == "session_close":
         if exit_rule["value"] is not None or exit_rule["unit"] != "none":
             raise ValueError("session_close exit requires value null and unit none")
+    elif exit_rule["type"] == "risk_multiple":
+        if exit_rule["unit"] != "r" or _number(exit_rule["value"], "exit.value", 0.1, 50) <= 0:
+            raise ValueError("risk_multiple exit requires a multiple of the stop in r")
     else:
         unit = "ticks" if exit_rule["type"] == "fixed_target" else "minutes"
         if exit_rule["unit"] != unit or _number(exit_rule["value"], "exit.value", 0.000001, 100_000) <= 0:
             raise ValueError(f"{exit_rule['type']} exit requires positive value in {unit}")
         if not float(exit_rule["value"]).is_integer():
             raise ValueError(f"Exit requires whole {unit}")
-    return {"side": entry["side"], "conditions": [_rule(row, f"entry.conditions[{i}]") for i, row in enumerate(conditions)]}, stop, exit_rule
+    return {"side": entry["side"], "conditions": rules}, stop, exit_rule
 
 
 def _signature(root, entry, stop, exit_rule):
@@ -112,6 +146,8 @@ def _signature(root, entry, stop, exit_rule):
                          for r in entry["conditions"]})
     stop_ticks = float(stop["value"]) * (4 if stop["unit"] == "points" else 1)
     exit_value = None if exit_rule["value"] is None else float(exit_rule["value"])
+    if stop["type"] != "fixed":
+        stop_ticks = [stop["type"], stop_ticks]
     raw = json.dumps([root, entry["side"], conditions, stop_ticks, exit_rule["type"], exit_value])
     return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -219,7 +255,8 @@ def status(directory=history.DIRECTORY, *, root=None):
             "units": sorted(UNITS), "timeframes": ["1m", "2m", "3m", "5m", "10m", "15m", "30m", "60m", "240m", "session", "prior_session"],
             "max_conditions": MAX_CONDITIONS, "max_cards": 5,
             "entry": "one to four explicit field/operator/value/unit/timeframe conditions; no free-form filters",
-            "stop": "fixed positive ticks or points", "exit": "fixed_target ticks, time_limit minutes, or session_close",
+            "stop": "fixed distance, past the signal candle (the first candle of a gap), or past the far side of the range or gap",
+            "exit": "fixed_target ticks, risk_multiple r, time_limit minutes, or session_close",
         },
     }
 

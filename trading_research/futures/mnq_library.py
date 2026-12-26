@@ -101,7 +101,7 @@ def public_url(url):
     try:
         parsed = urlsplit(url)
         if (parsed.scheme == "https" and parsed.hostname in {"arxiv.org", "www.reddit.com", "reddit.com",
-                "github.com", "www.tradingview.com"} and parsed.netloc == parsed.hostname
+                "github.com", "www.tradingview.com", "youtu.be"} and parsed.netloc == parsed.hostname
                 and re.fullmatch(r"/[a-zA-Z0-9_./%~-]+", parsed.path)):
             return "https://" + parsed.hostname + parsed.path
     except ValueError:
@@ -123,7 +123,7 @@ def conflicts(rows):
         key = tuple(sorted((r["field"], r["operator"], r["value"], r["unit"], r["timeframe"])
                            for r in item["entry"]["conditions"]))
         previous, number = seen.setdefault(key, (item, row["id"]))
-        if previous["entry"]["side"] != item["entry"]["side"]:
+        if {previous["entry"]["side"], item["entry"]["side"]} == {"long", "short"}:
             flags.append(f"Sources {number} and {row['id']} take opposite sides under the same entry conditions.")
         elif previous["stop"] != item["stop"] or previous["exit"] != item["exit"]:
             flags.append(f"Sources {number} and {row['id']} specify different exits for the same signal.")

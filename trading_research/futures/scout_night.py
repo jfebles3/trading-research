@@ -278,7 +278,7 @@ def _variations(db, night, directory):
     # Pick the fourth source in each group before reading any results. Never optimize the winners.
     rows = db.execute("SELECT id,card FROM items WHERE parent IS NULL AND "
                       "(status='queued' OR trial_night IS NOT NULL) ORDER BY id").fetchall()
-    for row in rows[3::4]:
+    for row in [r for r in rows if json.loads(r["card"])["stop"]["type"] == "fixed"][3::4]:
         if db.execute("SELECT 1 FROM items WHERE parent=?", (row["id"],)).fetchone():
             continue
         try:
