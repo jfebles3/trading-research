@@ -30,6 +30,7 @@ def _search(directory, stamp):
         return dict(ready=False, routing=False)
     saved = {(r, k): json.loads(x) for r, k, x in study._read(directory, "SELECT root,key,result FROM sweep_ideas", ())}
     listed = sweep.catalogue()
+    place = {ideas.key(i): n for n, i in enumerate(listed)}
     markets = {}
     for root in history.SOURCES:
         rows = [saved.get((root, ideas.key(i))) for i in listed]
@@ -37,7 +38,7 @@ def _search(directory, stamp):
         if not done:
             continue
         checked = study._read(directory, "SELECT checked FROM sweeps WHERE root=? AND checked IS NOT NULL ORDER BY rowid DESC LIMIT 1", (root,))
-        finalists = [dict(text=sweep.describe(r["idea"]).rstrip("."), search=round(r["search"]["net_cents"] / 100),
+        finalists = [dict(at=place[ideas.key(r["idea"])], text=sweep.describe(r["idea"]).rstrip("."), search=round(r["search"]["net_cents"] / 100),
                           check=round(r["check"]["net_cents"] / 100), trades=r["check"]["trades"], sure=r["confidence"], passed=r["passed"])
                      for r in json.loads(checked[0][0])] if checked else []
         times, share = ("any", "morning", "midday", "afternoon"), defaultdict(list)
@@ -46,6 +47,7 @@ def _search(directory, stamp):
                 share[i["family"], i["window"], i["time_of_day"]].append(m["net_cents"] > 0)
         markets[root] = dict(
             nets=[None if m is None else round(m["net_cents"] / 100) for m in rows],  # catalogue order, 40 filters per entry rule
+            good="".join("1" if m and sweep._good(m, sweep.MIN_SEARCH_TRADES) else "0" for m in rows),
             won=sum(m["net_cents"] > 0 for m in done), solid=sum(sweep._good(m, sweep.MIN_SEARCH_TRADES) for m in done),
             finalists=finalists, passed=sum(f["passed"] for f in finalists),
             heat=[[f, w, [sum(c) / len(c) if (c := share[f, w, t]) else 0 for t in times]]
@@ -92,6 +94,13 @@ def _weekly(directory, row):
     bad = sorted(validation._max_drawdown(p) for p in shuffled)[949]
     if (sum(oos), bad, drops[949]) != (u["net_cents"], s["shuffle"]["p95_drawdown_cents"], s["bootstrap"]["p95_drawdown_cents"]):
         raise ValueError("The saved study does not match its own numbers")
+    dates, by_year = [str(d.date) for d in _market(directory)[0]], defaultdict(int)
+    log = [[dates[i], None, None, None, series[f["chosen"]][i], None] for f in folds for i in range(f["test_start"], f["test_end"] + 1)
+           if series[f["chosen"]][i]] if len(dates) == len(win) else []
+    for row in log:
+        by_year[row[0][:4]] += row[4]
+    if any(by_year[y] != r["net_cents"] for y, r in u["by_year"].items()):
+        raise ValueError("The saved study does not match the price history")
     usd = lambda c: f"{'-' if c < 0 else ''}${abs(c) / 100:,.0f}"
     limit, strength, dsr = study.DRAWDOWN, s["efficiency"], s["dsr"]
     checks = (
@@ -102,8 +111,8 @@ def _weekly(directory, row):
         ("Keeps its strength", strength is not None and strength >= .5,
          "No score" if strength is None else f"Kept {strength:.0%} on new days, needs 50%"),
         ("More than luck", dsr is not None and dsr >= .95, "No score" if dsr is None else f"{dsr:.1%} sure, needs 95%"),
-        ("Survives bad order", bad < limit, f"Bad run {usd(bad)}, limit {usd(limit)}"),
-        ("Survives remixed history", drops[949] < limit, f"Bad run {usd(drops[949])}, limit {usd(limit)}"))
+        ("Survives bad order", bad < limit, f"The winner alone: bad run {usd(bad)}, limit {usd(limit)}"),
+        ("Survives remixed history", drops[949] < limit, f"The winner alone: bad run {usd(drops[949])}, limit {usd(limit)}"))
     scores = [v for v in s["trial_scores"].values() if v is not None]
     return dict(
         key="weekly", name=f"Best of {len(series)} weekly ideas", rule=sweep.describe(report["idea"]), family="retest", checks=[
@@ -112,7 +121,8 @@ def _weekly(directory, row):
         years=[[y, r["trades"], r["skipped"], r["net_cents"]] for y, r in u["by_year"].items()],
         nearby=[1] * n["positive"] + [-1] * (n["count"] - n["positive"]), folds=[[f["is_sharpe"], f["oos_sharpe"]] for f in folds],
         scores=scores, sharpe=s["winner_sharpe"], luck=lab.luck(scores, report["attempted"]), attempted=report["attempted"],
-        paths=[lab.thin(p, 90) for p in shuffled[:60]], drops=[round(v / 100) for v in drops], limit=limit, routing=False)
+        paths=[lab.thin(p, 90) for p in shuffled[:60]], drops=[round(v / 100) for v in drops], limit=limit, log=log, idea=report["idea"],
+        routing=False)
 
 
 # Chart review: one real day at a time, the outcome hidden until you mark it. No totals, so it is not a strategy test.

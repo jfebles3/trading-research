@@ -3,19 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
-import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
-from threading import Thread
 import unittest
 from unittest.mock import patch
 
 from trading_research.futures import automation, pipeline
 from trading_research.futures.discovery import forward_sample, session
-from trading_research.futures.server import Handler
 
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
 
@@ -137,32 +132,8 @@ class AutomatedResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pipeline.reconcile(row, pipeline.BOOK_CAPITAL, pipeline.TRADE_CAP)
 
-    def test_no_http_input_override_and_operator_controls(self):
-        with patch.object(automation, "DATABASE", self.db), ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
-            thread = Thread(target=http.serve_forever, daemon=True)
-            thread.start()
-            conn = HTTPConnection("127.0.0.1", http.server_port, timeout=15)
-            def request(route, payload, expected, section="research"):
-                conn.request("POST", f"/api/{section}/" + route, json.dumps(payload),
-                             {"Origin": f"http://127.0.0.1:{http.server_port}", "Content-Type": "application/json"})
-                response = conn.getresponse()
-                self.assertEqual(response.status, expected)
-                body = response.read()
-                return json.loads(body) if expected == 200 else None
-            try:
-                self.assertIsNone(request("status", {}, 200)["report"])
-                request("status", {"routing": True}, 400, "connections")
-                for action in ("download", "observe", "study", "paper-check", "order"):
-                    request(action, {}, 404, "connections")
-                request("run", {"risk_cents": 999999}, 400)
-                request("run", {"routing": True}, 400)
-                request("history", {"id": "../outside"}, 409)
-                self.assertTrue(request("pause", {}, 200)["paused"])
-                request("run", {}, 409)
-                self.assertFalse(request("resume", {}, 200)["paused"])
-                report = request("run", {}, 200)["report"]
-                self.assertEqual(report, request("history", {"id": report["id"]}, 200)["report"])
-            finally:
-                conn.close()
-                http.shutdown()
-                thread.join()
+    def test_saved_history_rejects_invalid_ids(self):
+        with self.assertRaises(ValueError):
+            automation.status(self.db, "../outside")
+        report = automation.run(self.db)["report"]
+        self.assertEqual(report, automation.status(self.db, report["id"])["report"])

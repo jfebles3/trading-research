@@ -512,7 +512,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.post("/api/prop/run", GOOD, origin="http://evil.example")[0], 403)
 
     def test_other_routes_still_reject_any_payload(self):
-        for route in ("/api/search/status", "/api/futures", "/api/connections/status"):
+        for route in ("/api/lab/status", "/api/firms", "/api/lab/insights"):
             self.assertEqual(self.post(route, GOOD)[0], 400, route)
             self.assertEqual(self.post(route, [])[0], 400, route)
 

@@ -103,6 +103,24 @@ class FuturesExecutionTests(unittest.TestCase):
         reopened.set_kill_switch(False)
         self.assertFalse(reopened.snapshot()["kill_switch"])
 
+    def test_kill_allows_only_reduction_and_no_reversal(self):
+        self.store.submit(intent("open", stop=90))
+        self.store.set_kill_switch(True)
+        with self.assertRaisesRegex(ValueError, "kill switch"):
+            self.store.submit(intent("flip", quantity=-2, stop=110))
+        self.store.submit(intent("flatten", quantity=-1, protective=False))
+        self.assertFalse(self.store.snapshot()["positions"])
+        self.assertTrue(self.store.snapshot()["kill_switch"])
+
+    def test_late_fill_is_booked_and_quarantined(self):
+        self.store.record_unknown(intent("late", stop=90))
+        self.store.ingest_event("late", "cancel", "canceled", 0, 0, 0)
+        self.store.ingest_event("late", "unexpected", "filled", 1, 100, 0, True)
+        self.assertEqual(self.store.snapshot()["positions"][0]["quantity"], 1)
+        with self.assertRaisesRegex(ValueError, "Late fill"):
+            self.store.submit(intent("retry", stop=90))
+        self.store.submit(intent("exit", quantity=-1, protective=False))
+
     def test_future_timestamp_and_terminal_regression_are_rejected(self):
         future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
         with self.assertRaisesRegex(ValueError, "future"):

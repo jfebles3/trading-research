@@ -68,11 +68,20 @@ def entries():
     return out
 
 
-def _prior(directory):
-    """Nasdaq ideas already tried, so new ones face a higher bar."""
+def _prior(directory, current):
+    """Nasdaq ideas already tried, so new ones face a higher bar. Results of other approved plans count too.
+
+    current is this plan without its own count. Leaving its own results out keeps its fingerprint fixed while it runs.
+    """
     rows = study._read(directory, "SELECT COUNT(*) FROM (SELECT key FROM trials WHERE root='MNQ' UNION "
                                   "SELECT key FROM sweep_ideas WHERE root='MNQ')", ())
-    return (rows[0][0] if rows else 0) + EXTRA_TRIALS
+    total = (rows[0][0] if rows else 0) + EXTRA_TRIALS
+    for text, done in _read(directory, "SELECT plan,(SELECT COUNT(*) FROM results WHERE plan=plans.id) FROM plans"):
+        other = json.loads(text)
+        other.pop("prior", None)
+        if other != current:
+            total += done
+    return total
 
 
 def plan(directory=history.DIRECTORY):
@@ -80,8 +89,9 @@ def plan(directory=history.DIRECTORY):
     code = {n: hashlib.sha256((here / f"{n}.py").read_bytes()).hexdigest()
             for n in ("lab", "setups", "prop", "risk", "validation", "ideas", "history", "replay", "contracts", "study")}
     listed = entries()
-    text = study.encode(dict(ideas=listed, code=code, firm=prop.FIRM, archive=history.fingerprint("MNQ", directory), prior=_prior(directory),
-                             risk=RISK, costs=COSTS, limit=LIMIT, checks=CHECKS))
+    current = json.loads(study.encode(dict(ideas=listed, code=code, firm=prop.FIRM, archive=history.fingerprint("MNQ", directory),
+                                           risk=RISK, costs=COSTS, limit=LIMIT, checks=CHECKS)))
+    text = study.encode(current | dict(prior=_prior(directory, current)))
     return study.digest(text), text, listed
 
 
@@ -243,6 +253,9 @@ def measure(entry, days, contexts):
             y[2] += r["net_cents"]
     record = [prop.from_result(r, d.bars) if r else prop.Day(0, 0, 0, 0) for d, (_, r) in zip(days, rows)]
     firms = {k: prop.compare(record, prop.PRESETS[k]) for f in prop.FIRMS for k in f["paths"][:1]}
+    # How long the main firm's evaluation takes when it starts on every fifth day of the real record.
+    evals = [prop._evaluate(record, i, prop.PRESETS[prop.FIRM], 1)[:2] for i in range(begin, len(record), 5)]
+    log = [[str(days[i].date), h.side, h.at + 1, abs(r["fills"][0]["quantity"]), r["net_cents"], r["reason"]] for i, h, r in trades]
     calibration = []
     if fitted:
         sure = [(fitted[i](features(days[i].bars, contexts[i], h.side, h.at)), r["net_cents"] > 0) for i, h, r in trades]
@@ -257,7 +270,8 @@ def measure(entry, days, contexts):
         random_beaten=bisect_left(control, sum(nets)) / len(control), control=[round(v / 100) for v in control[::5]],
         years=[[y, *v] for y, v in sorted(years.items())], curve=thin(nets, 260), split=round(260 * middle / len(nets)),
         shuffle=_path_summary(shuffled), bootstrap=_path_summary(remixed),
-        paths=[thin(p, 90) for p in shuffled[:60]], drops=sorted(drops(remixed)), calibration=calibration, firms=firms)
+        paths=[thin(p, 90) for p in shuffled[:60]], drops=sorted(drops(remixed)), calibration=calibration, firms=firms,
+        evals=evals, log=log, later=str(days[middle].date))
 
 
 def luck(scores, attempted):
@@ -333,7 +347,7 @@ def work(run, directory=history.DIRECTORY):
                 raise ValueError("The plan changed after it was approved.")
             have = {k for (k,) in db.execute("SELECT key FROM results WHERE plan=?", (run,))}
             pool = ProcessPoolExecutor(max(1, min(8, (os.cpu_count() or 2) // 2)))
-            jobs = {pool.submit(_job, (e, directory)) for e in listed if e["key"] not in have}
+            jobs = {pool.submit(_job, (e, directory)): e["key"] for e in listed if e["key"] not in have}
             while jobs:
                 with db:
                     if not db.execute("UPDATE plans SET heartbeat=? WHERE id=? AND pid=? AND stop=0", (time.time(), run, me)).rowcount:
@@ -342,8 +356,12 @@ def work(run, directory=history.DIRECTORY):
                     done = next(as_completed(jobs, timeout=5))
                 except TimeoutError:
                     continue
-                jobs.discard(done)
-                report = done.result()
+                key = jobs.pop(done)
+                try:
+                    report = done.result()
+                except Exception as exc:  # one broken idea must not stop the ones after it
+                    error = f"{key} could not be tested: {type(exc).__name__}"
+                    continue
                 with db:
                     db.execute("INSERT OR IGNORE INTO results VALUES (?,?,?)", (run, report["key"], study.encode(report)))
         except Exception as exc:  # shown in the app, since the worker has no window
@@ -387,12 +405,12 @@ def stop(directory=history.DIRECTORY):
 def status(directory=history.DIRECTORY):
     """The plan and whatever has finished. Read only."""
     try:
-        run, _, listed = plan(directory)
+        run, text, listed = plan(directory)
     except (ValueError, OSError, sqlite3.Error):
         return dict(ready=False, state="no data", ideas=[], routing=False)
     row = _read(directory, "SELECT approved,heartbeat,stop,error FROM plans WHERE id=?", (run,))
     reports = {k: json.loads(r) for k, r in _read(directory, "SELECT key,report FROM results WHERE plan=?", (run,))}
-    prior = _prior(directory)
+    prior = json.loads(text)["prior"]
     finished = len(reports) == len(listed)
     scores = [r["sharpe"] for r in reports.values()]
     state = "waiting" if not row else "finished" if finished else "running" if row[0][1] > time.time() - STALE else "stopped"
@@ -412,19 +430,20 @@ def status(directory=history.DIRECTORY):
 
 def report(key, directory=history.DIRECTORY):
     """One finished idea with everything its page draws."""
-    run, _, listed = plan(directory)
+    run, text, listed = plan(directory)
     rows = {k: json.loads(r) for k, r in _read(directory, "SELECT key,report FROM results WHERE plan=?", (run,))}
     entry = next((e for e in listed if e["key"] == key), None)
     if entry is None or key not in rows or len(rows) < len(listed):
         raise ValueError("That idea has no finished report yet")
     scores = [r["sharpe"] for r in rows.values()]
     row = rows[key]
-    attempted, known = _prior(directory) + len(listed), [s for s in scores if s is not None]
+    attempted, known = json.loads(text)["prior"] + len(listed), [s for s in scores if s is not None]
     row["checks"] = judge(row, scores, attempted)
     row["luck"] = luck(known, attempted) if len(known) > 1 else None
     del row["nets"]
     return row | dict(name=entry["name"], rule=entry["rule"], family=entry["family"], reward=entry["reward"],
-                      scores=known, attempted=attempted, limit=LIMIT, routing=False)
+                      idea=entry.get("idea"), scores=known, attempted=attempted, limit=LIMIT,
+                      firm_limit=prop.PRESETS[prop.FIRM].max_loss, routing=False)
 
 
 if __name__ == "__main__":

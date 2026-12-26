@@ -85,6 +85,30 @@ class DeskTest(unittest.TestCase):
         fresh = desk.reset(self.path)
         self.assertEqual((fresh["account"], fresh["trade_count"], fresh["balance"], fresh["day"]), (2, 0, 0, 1))
 
+    def test_an_old_day_comes_back_as_it_was_played(self):
+        with patch.object(desk, "RULES", self.endless):
+            desk.reset(self.path)
+            played = {}
+            for _ in range(5):
+                out = self.play(389, pullback=True, opening=True)
+                played[out["day"]] = out["bars"], out["levels"]
+                desk.step(1, self.path)
+            now = desk.step(200, self.path)
+            for number, (bars, levels) in played.items():
+                old = desk.day(number, self.path)
+                self.assertEqual((old["bars"][:389], old["levels"], len(old["bars"])), (bars, levels, 390))
+                trades = [t for t in now["trades"] if t["day"] == number]
+                self.assertEqual({s["opened"] for s in old["setups"]}, {t["opened"] for t in trades})
+                for t in trades:
+                    s = next(s for s in old["setups"] if s["opened"] == t["opened"])
+                    if t["reason"] == "Target":
+                        self.assertEqual(s["target_at"] - t["side"] * desk._side_cost(), t["exit"])
+            self.assertEqual(desk.day(now["day"], self.path)["bars"], now["bars"])  # nothing past the current minute
+            for bad in (0, now["day"] + 1, True, "1"):
+                with self.assertRaises(ValueError):
+                    desk.day(bad, self.path)
+        self.assertGreater(now["trade_count"], 2)
+
     def test_bad_input_is_refused(self):
         for bad in (0, 391, True, 1.5, "1"):
             with self.assertRaises(ValueError):

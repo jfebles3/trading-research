@@ -162,10 +162,13 @@ class ExecutionStore:
         if sum(abs(q) for q in held.values()) - abs(held.get(intent.symbol, 0)) + abs(proposed) > self.limits.max_total_abs_position:
             raise ValueError("shared MNQ/MGC position cap exceeded")
         rows = self._rows(db)
-        if db.execute("SELECT value FROM meta WHERE key='kill_switch'").fetchone()[0] == "1":
+        if risk_increasing and db.execute("SELECT value FROM meta WHERE key='kill_switch'").fetchone()[0] == "1":
             reason = db.execute("SELECT value FROM meta WHERE key='kill_reason'").fetchone()[0]
             raise ValueError("kill switch is active" + (f": {reason}" if reason else ""))
-        if any(x["state"] in {"submitting", "unknown", "accepted", "working", "partially_filled", "unprotected"} for x in rows):
+        if any(x["state"] in {"submitting", "unknown", "accepted", "working", "partially_filled"}
+               or (x["state"] == "unprotected" and
+                   (risk_increasing or x["filled_qty"] < abs(json.loads(x["data"])["quantity"])))
+               for x in rows):
             raise ValueError("unresolved or unprotected intent freezes new submissions")
         equity = self._equity(db)
         utc_day = datetime.now(timezone.utc).date().isoformat()
@@ -290,6 +293,11 @@ class ExecutionStore:
             delta_fee = fee_cents - row["fee_cents"]
             if delta:
                 self._apply_fill(db, intent.symbol, (1 if intent.quantity > 0 else -1) * delta, fill_price, delta_fee)
+                if row["state"] in terminal:
+                    # A late fill is real exposure even after cancellation. Retain it
+                    # and quarantine further entries until an operator reconciles.
+                    db.execute("UPDATE meta SET value='1' WHERE key='kill_switch'")
+                    db.execute("UPDATE meta SET value='Late fill after terminal status' WHERE key='kill_reason'")
             elif delta_fee:
                 cash = self._cash(db) - delta_fee
                 if cash < 0:
