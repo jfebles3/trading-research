@@ -39,7 +39,7 @@ const Charts = (() => {
     g.font = '500 12.5px "Plex Sans", sans-serif';
     return [g, w, h];
   }
-  function paint(canvas, draw, ms = 0) {
+  function paint(canvas, draw, ms = 0, ease = k => 1 - (1 - k) ** 3) {
     const id = {};
     running.set(canvas, id);
     last.set(canvas, draw);
@@ -50,7 +50,7 @@ const Charts = (() => {
       if (running.get(canvas) !== id) return;
       begin ??= now;
       const k = clamp((now - begin) / ms, 0, 1);
-      go(1 - (1 - k) ** 3);
+      go(ease(k));
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -291,18 +291,40 @@ const Charts = (() => {
     return draw;
   }
 
+  // A minute bar part way through: out to one end, across to the other, then to its close. The real path inside a minute is unknown.
+  function forming([o, up, down, c], part) {
+    const stops = c >= o ? [o, down, up, c] : [o, up, down, c], leg = Math.min(2, Math.floor(part * 3)), t = part * 3 - leg, close = stops[leg] + (stops[leg + 1] - stops[leg]) * t * t * (3 - 2 * t);
+    const seen = [...stops.slice(0, leg + 1), close];
+    return [o, Math.max(...seen), Math.min(...seen), close];
+  }
   // Candles with the setup drawn on top. bars are [open, high, low, close] in quarter points.
-  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], fade = 0, last = false}) {
+  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], fade = 0, last = false, view = null, trades = []}) {
+    // view remembers what the live chart last showed, so the next minutes slide in from there.
+    const wanted = [...lines.map(l => l.price), ...marks.flatMap(m => [m[4], m[5]])], old = view?.now;
+    const reach = (list, more = []) => {
+      const hi = Math.max(...list.map(b => b[1]), ...more), lo = Math.min(...list.map(b => b[2]), ...more), pad = (hi - lo) * .07 + 4;
+      return [hi + pad, lo - pad];
+    };
+    to = Math.max(to ?? bars.length, from + 30);
+    let [top, bottom] = reach(bars.slice(from, to), wanted);
+    if (old) {
+      // Hold the price scale still until prices leave it or fill little of it, then leave spare room.
+      const [, , , high, low] = view.goal, spare = (top - bottom) * .12;
+      [top, bottom] = top <= high && bottom >= low && top - bottom > (high - low) * .5 ? [high, low] : [top + spare, bottom - spare];
+    }
+    const goal = [from, to, bars.length, top, bottom];
+    if (view) view.goal = goal;
     return (g, w, h, k) => {
-      const right = 78, foot = 24, end = Math.max(to ?? bars.length, from + 30), slot = (w - right) / (end - from), shown = bars.slice(from, end);
+      const now = old ? goal.map((v, i) => old[i] + (v - old[i]) * k) : goal, [from, end, head] = now, first = Math.floor(from);
+      const right = 78, foot = 24, slot = (w - right) / (end - from), shown = bars.slice(first, Math.min(Math.ceil(end), Math.ceil(head)));
       if (!shown.length) return;
+      if (head % 1) shown[shown.length - 1] = forming(shown.at(-1), head % 1);
       const x = i => (i - from + .5) * slot;
-      const wanted = [...lines.map(l => l.price), ...marks.flatMap(m => [m[4], m[5]])];
-      let hi = Math.max(...shown.map(b => b[1]), ...wanted), lo = Math.min(...shown.map(b => b[2]), ...wanted);
-      const pad = (hi - lo) * .07 + 4;
-      hi += pad;
-      lo -= pad;
-      const y = v => 6 + (hi - v) / (hi - lo) * (h - foot - 10), price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
+      let [, , , hi, lo] = now;
+      if (old) hi = Math.max(hi, ...shown.map(b => b[1] + 4)), lo = Math.min(lo, ...shown.map(b => b[2] - 4));
+      if (view) view.now = [from, end, head, hi, lo];
+      const drawn = old ? 1 : k;
+      const y = v => 6 + (hi - v) / (hi - lo) * (h - foot - 10), price = v => (Math.round(v) / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
       const close = last ? shown.at(-1)[3] : null, step = [20, 40, 100, 200, 400, 1000, 2000, 4000].find(s => (hi - lo) / s < 7) ?? 8000;
       for (let v = Math.ceil(lo / step) * step; v < hi; v += step) {
         g.fillStyle = "#ffffff0a";
@@ -335,23 +357,23 @@ const Charts = (() => {
           g.strokeStyle = tone + "88";
           g.lineWidth = 1;
           g.beginPath();
-          g.roundRect(x1, y(high), (x2 - x1) * k, Math.max(2, y(low) - y(high)), 4);
+          g.roundRect(x1, y(high), (x2 - x1) * drawn, Math.max(2, y(low) - y(high)), 4);
           g.fill();
           g.stroke();
         } else if (kind === "line") {
           g.strokeStyle = tone;
           g.lineWidth = 1.6;
-          line(g, [[x1, y(low)], [x1 + (x2 - x1) * k, y(low)]]);
+          line(g, [[x1, y(low)], [x1 + (x2 - x1) * drawn, y(low)]]);
         }
       }
-      const n = Math.ceil(shown.length * (fade ? 1 : k)), body = Math.max(1, slot * .62);
+      const n = Math.ceil(shown.length * (fade ? 1 : drawn)), body = Math.max(1, slot * (view ? .72 : .62)), wick = view ? 1.5 : 1;
       for (let i = 0; i < n; i++) {
-        const [o, up, down, c] = shown[i], cx = (i + .5) * slot, rise = c >= o;
-        const late = fade && from + i > at ? clamp((k * (shown.length - (at - from)) - (from + i - at)) / 3, 0, 1) : 1;
+        const [o, up, down, c] = shown[i], cx = x(first + i), rise = c >= o;
+        const late = fade && first + i > at ? clamp((k * (shown.length - (at - first)) - (first + i - at)) / 3, 0, 1) : 1;
         if (!late) break;
         g.globalAlpha = late;
-        g.fillStyle = rise ? "#eef4f7" : "#65727b";
-        g.fillRect(cx - .5, y(up), 1, y(down) - y(up));
+        g.fillStyle = rise ? view ? tone : "#eef4f7" : view ? "#566773" : "#65727b";
+        g.fillRect(cx - wick / 2, y(up), wick, y(down) - y(up));
         g.fillRect(cx - body / 2, y(Math.max(o, c)), body, Math.max(1, y(Math.min(o, c)) - y(Math.max(o, c))));
       }
       g.globalAlpha = 1;
@@ -362,9 +384,28 @@ const Charts = (() => {
           dot(g, x(a), y(above ? high : low) + (above ? -9 : 9), 4);
         }
         const ty = kind === "zone" ? y(high) - 7 : kind === "line" ? y(low) - 7 : y(above ? high : low) + (above ? -18 : 25);
-        g.globalAlpha = k;
+        g.globalAlpha = drawn;
         tag(label, at, clamp(ty, 14, h - foot - 4), "left", "--ink");
         g.globalAlpha = 1;
+      }
+      // Where bots got in and out: an arrow in the trade's direction, then a dot with the result.
+      for (const t of trades) {
+        const x1 = x(t.opened), y1 = y(t.entry), x2 = x(t.closed), y2 = y(t.exit), up = t.side > 0 ? 1 : -1, won = t.net < 0 ? "--bad" : "--good";
+        if (x2 < 0 || x1 > w - right) continue;
+        g.strokeStyle = css(won);
+        g.lineWidth = 1.5;
+        line(g, [[x1, y1], [x2, y2]]);
+        const base = y(bars[t.opened][up > 0 ? 2 : 1]) + up * 6;
+        g.fillStyle = css("--ink");
+        g.beginPath();
+        g.moveTo(x1, base);
+        g.lineTo(x1 - 6, base + up * 10);
+        g.lineTo(x1 + 6, base + up * 10);
+        g.fill();
+        tag(t.label, clamp(x1, 50, w - right - 50), base + (up > 0 ? 25 : -16), "center", "--ink");
+        g.fillStyle = css(won);
+        dot(g, x2, y2, 4.5);
+        tag(money(t.net / 100), Math.min(x2 + 9, w - right - 48), y2 + 4, "left", won);
       }
       for (const {price: v, label, color: c, start = from} of lines) {
         const paint = css(c);
@@ -388,7 +429,10 @@ const Charts = (() => {
         g.globalAlpha = .55;
         g.strokeStyle = tone;
         g.lineWidth = 1;
-        line(g, [[x(from + shown.length - 1) + slot / 2, y(close)], [w - right, y(close)], [w - right + 6, ty]]);
+        g.setLineDash([2, 4]);
+        line(g, [[0, y(close)], [w - right, y(close)]]);
+        g.setLineDash([]);
+        line(g, [[w - right, y(close)], [w - right + 6, ty]]);
         g.globalAlpha = 1;
         g.fillStyle = tone;
         g.beginPath();
@@ -585,5 +629,5 @@ const Charts = (() => {
     });
   };
 
-  return {css, still, usd, money, clamp, paint, repaint, curve, under, compare, histogram, squares, steps, terrain, candles, fan, results, pictures};
+  return {css, still, usd, money, clamp, paint, repaint, curve, under, compare, histogram, squares, steps, terrain, forming, candles, fan, results, pictures};
 })();

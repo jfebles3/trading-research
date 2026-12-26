@@ -7,7 +7,7 @@
   const pct = v => Math.round(v * 100) + "%";
   const FAMILY = {continuation: "Continuation", ict: "ICT setups", session: "Session setups", retest: "Second chance"};
   const data = {};
-  let screen = "", moving = 0;
+  let screen = "", moving = 0, ready = false;
 
   // Small helpers. Styles go through the style object because the page allows no inline styles.
   function el(tag, options = {}, ...kids) {
@@ -44,6 +44,13 @@
   function warn(text = "") {
     $("alert").textContent = text;
     $("alert").hidden = !text;
+  }
+  // While a screen loads, the style sheet draws gray blocks over every part that is still empty
+  function loading(id, on) {
+    $(id).classList.toggle("loading", on);
+    $(id).setAttribute("aria-busy", String(on));
+    $("busy").textContent = on ? "Loading" : "";
+    if (on) all("canvas", $(id)).forEach(c => (c.style.height ||= c.dataset.h + "px"));
   }
   const attempt = async work => {
     try {
@@ -96,27 +103,39 @@
 
   // Overview
 
-  function overview(fresh) {
-    const {search, lab, desk} = data;
+  // How far every idea got, and the one thing to do next. Start and Overview both show these.
+  function summary() {
+    const {search, lab} = data;
     const markets = search?.ready ? Object.values(search.markets) : [];
     const sum = pick => markets.reduce((n, m) => n + pick(m), 0);
     const done = lab?.state === "finished" ? lab.ideas : [], waiting = done.length ? [] : lab?.ideas ?? [];
     const passed = sum(m => m.passed) + done.filter(i => i.passed).length;
     const stages = [["Tested", sum(m => m.nets.filter(v => v != null).length)], ["Made money", sum(m => m.won)], ["Higher costs", sum(m => m.solid)],
       ["Best few", sum(m => m.finalists.length)], ["Final check", sum(m => m.passed)]];
-    tally($("ov-passed"), passed);
-    $("ov-line").textContent = stages[0][1] ? `of ${count(stages[0][1] + done.length)} ideas have passed every test` : "ideas tested so far";
     const stopped = ["Lost money", "Lost once costs were higher", "Good, but not among the best", "Did not pass the final check"].map((label, i) => [label, stages[i][1] - stages[i + 1][1]]);
     const colors = Charts.steps(stopped.length), groups = [...stopped.map((s, i) => [...s, colors[i]]), ["Passed", stages.at(-1)[1], "var(--good)"], ...(waiting.length ? [["Waiting to be tested", waiting.length, "var(--ink)"]] : [])];
-    $("ov-counts").replaceChildren(...groups.map(([label, n, color]) => el("li", {}, el("i", {vars: {"--c": color}}), bold(count(n)), el("span", {}, label))));
-    if (stages[0][1]) paint($("race"), Charts.squares(groups.map(g => g[1])), fresh ? 2600 : 0);
-    const go = $("ov-go");
     const next = {
       waiting: ["Read the test plan. Nothing runs until you approve it.", "Read the test plan", "#tests"],
       running: [`Tests are running: ${lab?.done} of ${lab?.total} ideas done.`, "Watch the tests", "#tests"],
       stopped: ["The tests stopped early. You can carry on where they left off.", "Go to the tests", "#tests"],
       finished: [passed ? "At least one idea passed. Read its report. Next comes paper trading on live prices." : "Every new idea failed. The reports show why.", "Open the reports", "#report"],
     }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "Open the practice desk", "#live"];
+    return {passed, tried: stages[0][1] && stages[0][1] + done.length, groups, next};
+  }
+  function start(fresh) {
+    const {tried, groups, next: [line, label, href]} = summary();
+    $("st-line").textContent = line;
+    $("st-go").textContent = label;
+    $("st-go").href = href;
+    if (tried) paint($("st-ideas"), Charts.squares(groups.map(g => g[1])), fresh ? 2600 : 0);
+    $("st-ideas").hidden = !tried;
+  }
+  function overview(fresh) {
+    const {passed, tried, groups, next} = summary(), desk = data.desk, go = $("ov-go");
+    tally($("ov-passed"), passed);
+    $("ov-line").textContent = tried ? `of ${count(tried)} ideas have passed every test` : "ideas tested so far";
+    $("ov-counts").replaceChildren(...groups.map(([label, n, color]) => el("li", {}, el("i", {vars: {"--c": color}}), bold(count(n)), el("span", {}, label))));
+    if (tried) paint($("race"), Charts.squares(groups.map(g => g[1])), fresh ? 2600 : 0);
     $("ov-next").textContent = next[0];
     go.textContent = next[1];
     go.href = next[2];
@@ -171,6 +190,7 @@
       data.lab = await call("lab/status").catch(() => data.lab);
       if (screen === "tests") tests();
       if (screen === "overview") overview(false);
+      if (screen === "start") start(false);
       watch();
     }, 5000);
   }
@@ -346,9 +366,13 @@
   async function nextCard() {
     if (busy) return;
     busy = true;
-    if (!card) $("rv-title").textContent = "Loading price history";
+    if (!card) {
+      $("rv-title").textContent = "";
+      loading("review", true);
+    }
     const c = await attempt(() => call("review/next", {setup: $("rv-setup").value}));
     busy = false;
+    loading("review", false);
     if (c) showCard(c, false);
     else if (!card) $("rv-title").textContent = "No chart to review";
   }
@@ -526,15 +550,16 @@
     pick.value = picked;
     const wanted = picked, fresh = !reports[wanted];
     if (fresh) {
-      $("rp-body").hidden = true;
-      $("rp-word").textContent = $("rp-rule").textContent = "";
-      $("rp-line").textContent = "Loading the report";
+      $("rp-body").hidden = false;
+      for (const id of ["word", "line", "rule", "strip", "numbers", "boxes", "why", "sections"]) $("rp-" + id).replaceChildren();
     }
+    loading("report", fresh);
     const r = reports[wanted] ??= await attempt(() => (wanted === "weekly" ? call("evidence/weekly") : call("lab/report", {key: wanted})));
     if (wanted !== picked || screen !== "report") return;
+    loading("report", false);
+    $("rp-body").hidden = !r;
     if (!r) return void ($("rp-line").textContent = "No finished report yet");
     const failed = r.checks.filter(c => !c.passed), few = failed.some(c => c.name === "Enough trades");
-    $("rp-body").hidden = false;
     $("rp-word").textContent = !failed.length ? "Paper trade next" : few ? "Not enough trades" : "Failed";
     $("rp-word").className = "word " + (failed.length ? few ? "" : "bad" : "good");
     $("rp-line").textContent = !failed.length ? `It passed all ${r.checks.length} tests. That earns a try on live prices, not real money.` : `It failed ${failed.length} of ${r.checks.length} tests. It needs all of them.`;
@@ -571,8 +596,10 @@
     const id = ++simulating;
     for (const [key, format] of Object.entries(knobs)) $("o-" + key).textContent = format($("p-" + key).value);
     $("pr-verdict").textContent = "Simulating 500 years";
+    loading("prop", !$("pr-table").hasChildNodes());
     const value = await attempt(() => call("prop/run", {win: +$("p-win").value, reward: +$("p-reward").value, stop: +$("p-stop").value, micros: +$("p-micros").value, path: $("p-path").value, daily: false}));
     if (id !== simulating) return;
+    loading("prop", false);
     if (!value) return void ($("pr-verdict").textContent = "");
     const {result: r, control: c} = value;
     tally($("pr-pass"), Math.round(r.pass_rate * 100), v => v + "%");
@@ -594,8 +621,110 @@
 
   // Practice desk: Live, Trades and Bots read the same state
 
+  const PACE = 600, SPAN = 72, tape = {}, days = {};
+  let look = null;  // where the chart is looking when it is not following the newest price: {day, from, trade}
   let playing = false, speed = 1, waiting = false;
   const botName = key => data.desk.bots.find(b => b.key === key)?.name ?? key;
+
+  const same = (a, b) => a?.session === b?.session && a?.opened === b?.opened;
+  const dayKey = day => `${data.desk.account}/${day}/${data.desk.trades.filter(t => t.day === day).length}`;
+  // The trade before (1) or after (-1) the picked one, or the part of the chart in view. The list is newest first.
+  function beside(by) {
+    const list = data.desk.trades, at = list.findIndex(t => same(t, look?.trade));
+    if (at >= 0) return list[at + by];
+    if (!look) return by > 0 ? list[0] : undefined;
+    const gone = t => t.day < look.day || (t.day === look.day && t.opened < look.from + SPAN);
+    return by > 0 ? list.find(gone) : list.findLast(t => !gone(t));
+  }
+  function drawTape(fresh, ms = fresh ? 900 : PACE) {
+    const d = data.desk, day = look?.day ?? d.day, today = day === d.day, old = days[dayKey(day)], bars = today ? d.bars : old?.bars ?? [];
+    const list = d.trades, picked = look?.trade;
+    if (look) look.from = clamp(look.from, 0, Math.max(0, bars.length - SPAN));
+    const from = look ? look.from : Math.max(0, bars.length - SPAN), to = from + SPAN + 8;
+    if (fresh || tape.day !== day) tape.now = null;
+    tape.day = day;
+    $("lv-see").textContent = picked ? `Day ${picked.day}, ${clock(picked.opened)}. ${botName(picked.bot)} went ${picked.side > 0 ? "long" : "short"} with ${picked.size} ${picked.size === 1 ? "micro" : "micros"}. ` +
+      `${{Stop: "It hit its stop", Target: "It hit its target", "End of day": "It closed at the end of the day"}[picked.reason] ?? "You stopped it"} at ${clock(picked.closed)}, ${money(picked.net / 100)}.` :
+      look ? `Looking back at day ${day}.` : "Drag the chart to look back.";
+    $("lv-older").disabled = !beside(1);
+    $("lv-newer").disabled = !beside(-1);
+    $("lv-now").hidden = !look;
+    if (!bars.length) return paint($("tape"), (g, w, h) => {
+      g.fillStyle = css("--dim");
+      g.textAlign = "center";
+      g.font = '15px "Plex Sans", sans-serif';
+      g.fillText(d.status === "trading" && d.day > 1 ? `Press Play to start day ${d.day}.` : "Press Play to open the practice market.", w / 2, h / 2);
+    });
+    // A trade that closed since then changes what this day holds
+    if (look && !old && !turning) {
+      turning = true;
+      fetchDay(day).then(got => {
+        turning = false;
+        if (got && look) drawTape(false, 0);
+      });
+    }
+    // Looking back shows what the bot saw for the picked trade, or for every trade in sight. Following shows the open trade.
+    const p = d.position, saw = picked ? old?.setups.filter(s => s.opened === picked.opened) ?? [] : look ? old?.setups ?? [] : [], open = today && !picked ? p : null;
+    const marks = [...saw.flatMap(s => s.marks), ...(today && !picked && (p ?? d.order)?.marks || [])].filter(m => m[3] >= from && m[2] <= to);
+    const lines = open ? [[open.target_at, "Target", "--good"], [open.stop_at, "Stop", "--bad"], [open.entry, "Entry", "--ink"]] : picked && saw.length ? [[saw[0].target_at, "Target", "--good"], [saw[0].stop_at, "Stop", "--bad"]] : [];
+    paint($("tape"), Charts.candles({bars, from, to, side: picked?.side ?? p?.side ?? 1, marks, levels: today ? d.levels : old.levels, last: today && bars.length <= to, view: tape,
+      trades: picked ? [{...picked, label: picked.side > 0 ? "Long" : "Short"}] : list.filter(t => t.day === day).map(t => ({...t, label: `${botName(t.bot)} ${t.side > 0 ? "long" : "short"}`})),
+      lines: lines.map(([price, label, color]) => ({price, label, color, start: (open ?? picked).opened}))}), ms, fresh ? undefined : k => k);
+  }
+  const fetchDay = async day => days[dayKey(day)] ??= await attempt(() => call("desk/day", {day}));
+  async function lookAt(trade) {
+    if (!await fetchDay(trade.day)) return;
+    look = {day: trade.day, from: (trade.opened + trade.closed) / 2 - SPAN / 2 - 4, trade};
+    if (screen === "live") drawTape(false, 250);
+    else location.hash = "live";
+  }
+  // Pan by a number of minutes, on into the day before or after. Reaching the newest price goes back to following it.
+  let turning = false;
+  async function pan(minutes, ms = 0) {
+    const d = data.desk, day = look?.day ?? d.day, end = Math.max(0, (day === d.day ? d.bars : days[dayKey(day)].bars).length - SPAN), from = (look?.from ?? end) + minutes;
+    if (turning || !minutes || (!look && (minutes > 0 || (day === 1 && !end)))) return;
+    const next = from < 0 && day > 1 ? day - 1 : from > end && day < d.day ? day + 1 : day;
+    if (next !== day || !look) {
+      turning = true;
+      const got = await fetchDay(next);
+      turning = false;
+      if (!got) return;
+    }
+    look = next === day ? {day, from, trade: look?.trade} : {day: next, from: next < day ? Infinity : 0};
+    if (minutes > 0 && look.day === d.day && look.from >= Math.max(0, d.bars.length - SPAN)) look = null;
+    drawTape(false, ms);
+  }
+  $("lv-older").onclick = () => lookAt(beside(1));
+  $("lv-newer").onclick = () => lookAt(beside(-1));
+  $("lv-now").onclick = () => {
+    look = null;
+    drawTape(false, 250);
+    $("tape").focus({focusVisible: false});
+  };
+  const slot = () => ($("tape").clientWidth - 78) / (SPAN + 8);
+  $("tape").onpointerdown = event => {
+    if (event.button) return;
+    let x = event.clientX;
+    $("tape").setPointerCapture(event.pointerId);
+    $("tape").onpointermove = e => {
+      pan((x - e.clientX) / slot());
+      x = e.clientX;
+    };
+  };
+  $("tape").onpointerup = $("tape").onpointercancel = () => ($("tape").onpointermove = null);
+  $("tape").onkeydown = event => {
+    const by = {ArrowLeft: -10, ArrowRight: 10}[event.key];
+    if (!by) return;
+    event.preventDefault();
+    pan(by, 150);
+  };
+  // The wheel moves the chart sideways, unless the page itself needs it to scroll
+  $("tape").addEventListener("wheel", event => {
+    const side = Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey;
+    if (!side && document.documentElement.scrollHeight > innerHeight + 1) return;
+    event.preventDefault();
+    pan((event.deltaX || event.deltaY) / slot());
+  }, {passive: false});
 
   function live(fresh) {
     const d = data.desk;
@@ -608,15 +737,8 @@
     $("lv-stop").textContent = d.stopped ? "Allow trading again" : "Stop everything";
     $("lv-stop").classList.toggle("halt", !d.stopped);
     pressed($("speed"), "speed", speed);
-    const p = d.position, from = Math.max(0, d.bars.length - 150), order = d.order;
-    if (d.bars.length) paint($("tape"), Charts.candles({bars: d.bars, from, to: Math.max(d.bars.length + 6, from + 90), side: p?.side ?? 1, marks: (p ?? order)?.marks ?? [], levels: d.levels,
-      last: true, lines: p ? [{price: p.target_at, label: "Target", color: "--good", start: p.opened}, {price: p.stop_at, label: "Stop", color: "--bad", start: p.opened}, {price: p.entry, label: "Entry", color: "--ink", start: p.opened}] : []}), fresh ? 900 : 0);
-    else paint($("tape"), (g, w, h) => {
-      g.fillStyle = css("--dim");
-      g.textAlign = "center";
-      g.font = '15px "Plex Sans", sans-serif';
-      g.fillText(d.status === "trading" && d.day > 1 ? `Press Play to start day ${d.day}.` : "Press Play to open the practice market.", w / 2, h / 2);
-    });
+    const p = d.position, order = d.order;
+    drawTape(fresh);
     $("lv-firm").textContent = d.firm;
     $("lv-room").replaceChildren(room(d));
     const facts = [["Room before it fails", usd((d.balance - d.floor) / 100)], ["Room left today", usd(Math.max(0, d.daily_loss + d.today) / 100)]];
@@ -643,7 +765,7 @@
   }
   function play() {
     clearInterval(moving);
-    if (playing) moving = setInterval(() => (playing ? tick(speed) : clearInterval(moving)), 600);
+    if (playing) moving = setInterval(() => (playing ? tick(speed) : clearInterval(moving)), PACE);
     live();
   }
   const deskCall = (path, body) => attempt(async () => {
@@ -652,6 +774,7 @@
   $("lv-play").onclick = async () => {
     if (data.desk.status !== "trading") {
       await deskCall("reset");
+      look = null;
       return live(true);
     }
     if (data.desk.stopped) await deskCall("resume");
@@ -705,7 +828,7 @@
     paint($("bars"), Charts.results(shown.map(t => t.net)), fresh ? 900 : 0);
     $("bars-tip").textContent = list.length ? "Point at a bar to see the trade." : "";
     const price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
-    table($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([`Day ${t.day}, ${clock(t.opened)}`, botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
+    table($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([el("button", {type: "button", class: "link", on: {click: () => lookAt(t)}}, `Day ${t.day}, ${clock(t.opened)}`), botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
     if (!list.length) $("tr-table").replaceChildren(el("caption", {class: "dim"}, "None so far."));
     table($("tr-blocked"), d.blocked.length ? ["When", "Bot", "Why"] : [], d.blocked.map(b => row([`Day ${b.day}, ${clock(b.minute)}`, botName(b.bot), b.reason])));
   }
@@ -764,6 +887,7 @@
     if (!confirm("Start a new practice account? The current one ends here. Its trades stay saved but leave this screen.")) return;
     playing = false;
     await deskCall("reset");
+    look = null;
     bots(true);
   };
 
@@ -782,7 +906,10 @@
   }
 
   async function system() {
+    loading("system", !data.system);
     data.system = await attempt(() => call("system/status")) ?? data.system;
+    loading("system", false);
+    if (!data.system) $("sy-line").textContent = "This PC did not answer";
     const s = data.system, lab = data.lab, when = t => (t ? new Date(t).toLocaleString("en-US", {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Never");
     if (!s || screen !== "system") return;
     const running = lab?.state === "running", list = [
@@ -807,7 +934,7 @@
   // Screens and start
 
   const screens = {
-    overview: () => overview(true), ideas: () => ideas(true), tests, report, system, live: () => live(true), trades: () => trades(true), bots: () => bots(true),
+    start: () => start(true), overview: () => overview(true), ideas: () => ideas(true), tests, report, system, live: () => live(true), trades: () => trades(true), bots: () => bots(true),
     review: () => (card ? drawCard(0) : nextCard()),
     prop: () => {
       if (!data.firms) return;
@@ -817,13 +944,15 @@
     },
   };
   function show() {
-    const name = location.hash.slice(1);
+    const name = location.hash.slice(1) || "start";
     screen = screens[name] ? name : "overview";
+    document.body.classList.toggle("starting", screen === "start");
+    all("main")[0].inert = !ready && screen !== "start";
     all("main > section").forEach(s => (s.hidden = s.id !== screen));
     all(".tabs a").forEach(a => (a.hash === "#" + screen ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    warn();
     scrollTo(0, 0);
-    screens[screen]();
+    if (ready) screens[screen]();
+    else loading(screen, true);
   }
 
   const menu = open => {
@@ -839,11 +968,18 @@
     resize = setTimeout(Charts.repaint, 80);
   });
   document.fonts.ready.then(Charts.repaint);
-  addEventListener("hashchange", show);
+  addEventListener("hashchange", () => {
+    warn();
+    show();
+  });
 
   const load = (key, path) => call(path).then(value => (data[key] = value)).catch(error => warn(error.message));
+  show();
+  if (screen === "start") $("st-open").focus({focusVisible: false});
   Promise.all([load("search", "evidence/search"), load("lab", "lab/status"), load("firms", "firms"), load("desk", "desk/state")]).then(() => {
     $("rv-setup").append(el("option", {value: ""}, "Any setup"), ...(data.desk?.bots ?? []).map(b => el("option", {value: b.key}, b.name)));
+    ready = true;
+    all(".loading").forEach(s => loading(s.id, false));
     show();
     watch();
   });

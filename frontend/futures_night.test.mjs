@@ -25,3 +25,15 @@ test("money reads the same everywhere", () => {
   const Charts = new Function("matchMedia", "document", "getComputedStyle", charts + "\nreturn Charts;")(() => ({matches: true}), {}, () => ({}));
   assert.deepEqual([1234, -50, 0].map(Charts.money), ["+$1,234", "−$50", "$0"]);
 });
+
+test("a forming bar starts at its open and ends as the real bar", () => {
+  const Charts = new Function("matchMedia", "document", "getComputedStyle", charts + "\nreturn Charts;")(() => ({matches: true}), {}, () => ({}));
+  for (const bar of [[100, 112, 96, 108], [100, 104, 88, 90], [100, 100, 100, 100]]) {
+    assert.deepEqual(Charts.forming(bar, 0), [bar[0], bar[0], bar[0], bar[0]]);
+    assert.deepEqual(Charts.forming(bar, 1), bar);
+    for (let part = 0; part < 1; part += .05) {
+      const [, up, down, close] = Charts.forming(bar, part);
+      assert.ok(up <= bar[1] && down >= bar[2] && close <= up && close >= down);
+    }
+  }
+});

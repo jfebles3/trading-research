@@ -38,11 +38,18 @@
 </header>
 <div class="page">
 <p id="alert" role="status" hidden></p>
+<p class="title" id="busy" role="status"></p>
 <main>
+
+<section id="start" hidden>
+  <div class="intro"><h1>Trading Research</h1><p><span id="st-line"></span><small>Paper only. Live trading is off.</small></p>
+    <div class="controls"><a class="button primary" id="st-open" href="#overview">Open the app</a><a class="button" id="st-go" href="#tests"></a></div></div>
+  <canvas id="st-ideas" data-h="300" aria-hidden="true"></canvas>
+</section>
 
 <section id="overview" hidden>
   <h1 class="title">Overview</h1>
-  <div class="top"><b id="ov-passed">0</b><p><span id="ov-line">Loading saved results</span><small id="ov-next"></small></p><a class="button" id="ov-go" href="#tests">Read the test plan</a></div>
+  <div class="top"><b id="ov-passed"></b><p><span id="ov-line"></span><small id="ov-next"></small></p><a class="button" id="ov-go" href="#tests"></a></div>
   <div class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="330" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div>
   <div class="sheet half">
     <article class="cell"><h2>Practice account</h2><p class="big" id="ov-balance"></p><div id="ov-room"></div><p class="dim" id="ov-desk"></p></article>
@@ -75,7 +82,7 @@
 
 <section id="review" hidden>
   <h1 class="title">Review</h1>
-  <div class="hero slim"><p><span id="rv-title">Loading price history</span><small id="rv-rule"></small></p><label class="end">Setup <select id="rv-setup"></select></label></div>
+  <div class="hero slim"><p><span id="rv-title"></span><small id="rv-rule"></small></p><label class="end">Setup <select id="rv-setup"></select></label></div>
   <div class="sheet side">
     <div class="cell"><canvas id="chart" data-h="560" data-fill role="img" aria-label="Price chart up to the signal"></canvas></div>
     <div class="cell mark">
@@ -123,7 +130,8 @@
   <div class="hero"><b id="lv-balance"></b><p><span id="lv-line"></span><small>Practice market with made-up prices. No real orders exist here.</small></p>
     <div class="end controls"><button type="button" class="button primary" id="lv-play"></button><div class="pills" id="speed" role="group" aria-label="Speed"><button type="button" data-speed="1">1x</button><button type="button" data-speed="5">5x</button><button type="button" data-speed="30">30x</button></div><button type="button" class="button halt" id="lv-stop"></button></div></div>
   <div class="sheet side">
-    <article class="cell"><canvas id="tape" data-h="480" data-fill role="img" aria-label="Practice price chart for today"></canvas></article>
+    <article class="cell"><header id="lv-look"><p id="lv-see" role="status"></p><div class="controls"><button type="button" class="button" id="lv-older">Previous trade</button><button type="button" class="button" id="lv-newer">Next trade</button><button type="button" class="button primary" id="lv-now">Back to now</button></div></header>
+      <canvas id="tape" data-h="480" data-fill tabindex="0" role="img" aria-label="Practice price chart with every trade marked. Use the left and right arrow keys to look back."></canvas></article>
     <article class="cell"><h2 id="lv-firm"></h2><div id="lv-room"></div><dl class="facts" id="lv-facts"></dl><p class="dim" id="lv-count"></p><h2>Open trade</h2><div id="lv-position"></div><h2>Bots watching</h2><ul class="watch" id="lv-bots"></ul></article>
   </div>
 </section>
@@ -137,7 +145,7 @@
     <div class="sheet"><article class="cell"><h2>Profit after each trade</h2><canvas id="tr-curve" data-h="340" role="img" aria-label="Running profit after each trade. The table below has the same numbers."></canvas>
       <h3>Drop from the best point</h3><canvas id="tr-under" data-h="110" role="img" aria-label="How far the balance sat below its best point"></canvas>
       <h3>Each trade</h3><canvas id="bars" data-h="110" role="img" aria-label="Profit or loss of each trade in order"></canvas><p class="tip" id="bars-tip"></p></article></div>
-    <div class="sheet"><article class="cell"><h2>Trade log</h2><div class="scroll tall"><table id="tr-table"></table></div></article>
+    <div class="sheet"><article class="cell"><h2>Trade log</h2><p class="dim">Press a time to see that trade on the chart.</p><div class="scroll tall"><table id="tr-table"></table></div></article>
     <article class="cell" id="tr-refused"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
   </div>
 </section>
@@ -153,7 +161,7 @@
 
 <section id="system" hidden>
   <h1 class="title">System</h1>
-  <div class="hero"><p><span id="sy-line">Checking this PC</span><small id="sy-sub"></small></p></div>
+  <div class="hero"><p><span id="sy-line"></span><small id="sy-sub"></small></p></div>
   <article class="sheet"><div class="cell main"><h2>Before you leave it overnight</h2><ul class="ready" id="sy-ready"></ul></div></article>
   <article class="sheet"><div class="cell minor"><h2>What keeps going without you</h2><div class="scroll"><table id="sy-work"></table></div></div></article>
   <article class="sheet"><div class="cell minor"><h2>Windows jobs</h2><p class="dim">Saved in Task Scheduler. They run while you are signed in and never wake the PC.</p><div class="scroll"><table id="sy-jobs"></table></div></div></article>

@@ -227,6 +227,15 @@ def _save(db, state):
     db.execute("INSERT INTO state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value", (json.dumps(state),))
 
 
+def _rows(bars):
+    return [[b.open_ticks, b.high_ticks, b.low_ticks, b.close_ticks] for b in bars]
+
+
+def _levels(state):
+    c = _context(state)
+    return [["Yesterday's high", c.prior_high], ["Yesterday's low", c.prior_low], ["Overnight high", c.night_high], ["Overnight low", c.night_low]]
+
+
 def _view(db, state):
     rules, bars = RULES(), _day(state).bars[:state["minute"] + 1]
     before = (state["account"] - 1) * 10_000 + WARMUP  # sessions before this account's first day
@@ -247,11 +256,8 @@ def _view(db, state):
     # The last bar of a finished account has no later price, so there is nothing left to mark.
     if p:
         p = p | dict(open_net=_worth(p, bars[-1].close_ticks))
-    levels = _context(state)
     return dict(practice=True, routing=False, account=state["account"], day=state["session"] - before,
-                minute=state["minute"], minutes=MINUTES, bars=[[b.open_ticks, b.high_ticks, b.low_ticks, b.close_ticks] for b in bars],
-                levels=[["Yesterday's high", levels.prior_high], ["Yesterday's low", levels.prior_low],
-                        ["Overnight high", levels.night_high], ["Overnight low", levels.night_low]],
+                minute=state["minute"], minutes=MINUTES, bars=_rows(bars), levels=_levels(state),
                 status=state["status"], stopped=state["stopped"], day_stopped=state["day_stopped"], balance=state["balance"],
                 today=state["balance"] - state["day_start"], floor=state["floor"], target=rules.target, firm=rules.name, risk=lab.RISK,
                 daily_loss=DAILY_LOSS, position=p, order=state["order"], bots=bots, trades=rows[:200], trade_count=len(rows),
@@ -269,6 +275,30 @@ def _change(path, change):
 
 def state(path=None):
     return _change(path or DATABASE, lambda db, s: None)
+
+
+def day(number, path=None):
+    """One day of this account that already played, with what each bot saw before its trades. Later minutes stay hidden."""
+    with _lock, closing(_connect(path or DATABASE)) as db:
+        now = _load(db)
+        first = (now["account"] - 1) * 10_000 + WARMUP
+        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= now["session"] - first:
+            raise ValueError("That day has not been played")
+        session_id = first + number
+        trades = [t for v, in db.execute("SELECT value FROM trades WHERE account=?", (now["account"],)) if (t := json.loads(v))["session"] == session_id]
+    then = _fresh(now["account"])  # made-up days always repeat, so an old one is rebuilt instead of stored
+    while then["session"] < session_id:
+        _close_day(then)
+        _open_next(then)
+    bars, context = _day(then).bars, _context(then)
+    seen = []
+    for t in trades:
+        hit = setups.find(t["bot"], bars[:t["opened"]], context, start=t["opened"] - 1)
+        if hit:
+            opened = _enter(dict(side=hit.side, stop=hit.stop_ticks), bars[t["opened"]])
+            seen.append(dict(opened=t["opened"], marks=hit.marks, stop_at=opened["stop_at"], target_at=opened["target_at"]))
+    return dict(practice=True, routing=False, day=number, bars=_rows(bars[:now["minute"] + 1] if session_id == now["session"] else bars),
+                levels=_levels(then), setups=seen)
 
 
 def step(count, path=None):

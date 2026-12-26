@@ -33,6 +33,7 @@ INPUTS = {
     "/api/review/next": ({"setup": str}, evidence.next_review),
     "/api/review/mark": ({"id": str, "mark": str}, evidence.mark_review),
     "/api/desk/step": ({"count": int}, desk.step),
+    "/api/desk/day": ({"day": int}, desk.day),
     "/api/desk/bot": ({"bot": str, "on": bool}, desk.bot),
 }
 
