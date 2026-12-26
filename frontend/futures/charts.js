@@ -333,8 +333,8 @@ const Charts = (() => {
     return [o, Math.max(...seen), Math.min(...seen), close];
   }
   // Candles with the setup drawn on top. bars are [open, high, low, close] in quarter points.
-  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], fade = 0, last = false, view = null, trades = []}) {
-    // view remembers what the live chart last showed, so the next minutes slide in from there.
+  function candles({bars, from = 0, to = null, at = null, side = 1, marks = [], levels = [], lines = [], fade = 0, last = false, view = null, glide = 1, trades = []}) {
+    // view remembers what the chart last showed, so the next minutes slide in from there. glide is how far the price scale gets this time.
     const wanted = [...lines.map(l => l.price), ...marks.flatMap(m => [m[4], m[5]])], old = view?.now;
     const reach = (list, more = []) => {
       const hi = Math.max(...list.map(b => b[1]), ...more), lo = Math.min(...list.map(b => b[2]), ...more), pad = (hi - lo) * .07 + 4;
@@ -350,7 +350,7 @@ const Charts = (() => {
     const goal = [from, to, bars.length, top, bottom];
     if (view) view.goal = goal;
     return (g, w, h, k) => {
-      const now = old ? goal.map((v, i) => old[i] + (v - old[i]) * k) : goal, [from, end, head] = now, first = Math.floor(from);
+      const now = old ? goal.map((v, i) => old[i] + (v - old[i]) * (i > 2 ? k * glide : k)) : goal, [from, end, head] = now, first = Math.floor(from);
       const right = 78, foot = 24, slot = (w - right) / (end - from), shown = bars.slice(first, Math.min(Math.ceil(end), Math.ceil(head)));
       if (!shown.length) return;
       if (head % 1) shown[shown.length - 1] = forming(shown.at(-1), head % 1);
@@ -398,7 +398,7 @@ const Charts = (() => {
           line(g, [[x1, y(low)], [x1 + (x2 - x1) * drawn, y(low)]]);
         }
       }
-      const n = Math.ceil(shown.length * (fade ? 1 : drawn)), body = Math.max(1, slot * (view ? .72 : .62)), wick = view ? 1.5 : 1;
+      const n = Math.ceil(shown.length * (fade ? 1 : drawn)), body = Math.max(1, slot * (view ? .72 : .62)), wick = view ? 1.5 : 1, soft = Math.min(2, body / 5);
       for (let i = 0; i < n; i++) {
         const [o, up, down, c] = shown[i], cx = x(first + i), rise = c >= o;
         const late = fade && first + i > at ? clamp((k * (shown.length - (at - first)) - (first + i - at)) / 3, 0, 1) : 1;
@@ -406,7 +406,9 @@ const Charts = (() => {
         g.globalAlpha = late;
         g.fillStyle = css(rise ? "--good" : "--bad");
         g.fillRect(cx - wick / 2, y(up), wick, y(down) - y(up));
-        g.fillRect(cx - body / 2, y(Math.max(o, c)), body, Math.max(1, y(Math.min(o, c)) - y(Math.max(o, c))));
+        g.beginPath();
+        g.roundRect(cx - body / 2, y(Math.max(o, c)), body, Math.max(1, y(Math.min(o, c)) - y(Math.max(o, c))), soft);
+        g.fill();
       }
       g.globalAlpha = 1;
       // Level names sit over the candles, and under their line when the name above is too close
@@ -440,7 +442,7 @@ const Charts = (() => {
         g.lineTo(x1 - 6, base + up * 10);
         g.lineTo(x1 + 6, base + up * 10);
         g.fill();
-        tag(t.label, clamp(x1, 50, w - right - 50), base + (up > 0 ? 25 : -16), "center", "--ink");
+        if (x1 > 0) tag(t.label, clamp(x1, g.measureText(t.label).width / 2 + 4, w - right - 50), base + (up > 0 ? 25 : -16), "center", "--ink");
         g.fillStyle = css(won);
         dot(g, x2, y2, 4.5);
         tag(money(t.net / 100), Math.min(x2 + 9, w - right - 48), y2 + 4, "left", won);

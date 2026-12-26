@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
+from .. import notify
 from . import archive_reports, auto_review, desk, evidence, historical_replay, insights, lab, mnq_library, overnight, prop, research_review, scout, scout_night, system
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
@@ -39,8 +40,8 @@ def _lab_status():
 
 # Routes that take input: the exact fields each one accepts, then what it calls.
 INPUTS = {
-    "/api/lab/approve": ({"plan": str}, overnight.authorize),
-    "/api/lab/resume": ({"plan": str}, lambda run: overnight.resume(run, deliberate=True)),
+    "/api/lab/approve": ({"plan": str}, lambda run: overnight.authorize(run, spawn=notify.spawn)),
+    "/api/lab/resume": ({"plan": str}, lambda run: overnight.resume(run, spawn=notify.spawn, deliberate=True)),
     "/api/overnight/recovery": ({"plan": str, "enabled": bool}, overnight.set_recovery),
     "/api/archive/report": ({"run": str, "key": str}, archive_reports.report),
     "/api/scout/add": ({"card": dict}, lambda card: _scout_change(scout.add, card)),
@@ -140,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port):
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         try:
-            overnight.startup()
+            overnight.startup(spawn=notify.spawn)
         except (ValueError, OSError, sqlite3.Error) as exc:
             print("Recovery skipped:", exc, file=sys.stderr)
         stop = scout_night.start()

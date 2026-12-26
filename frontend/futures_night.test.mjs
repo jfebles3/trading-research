@@ -28,6 +28,13 @@ test("money reads the same everywhere", () => {
   assert.deepEqual([1234, -50, 0].map(Charts.money), ["+$1,234", "−$50", "$0"]);
 });
 
+test("columns sort by the number a cell starts with", () => {
+  const rank = new Function(js.match(/  function rank[\s\S]*?\n  }/)[0] + "return rank;")();
+  const cells = ["+$1,234", "−$50", "-$3.20", "$0", "61%, needs 99%", "3 of 10", "No trades", ""];
+  assert.deepEqual(cells.map(textContent => rank({textContent, dataset: {}})), [1234, -50, -3.2, 0, 61, 3, "No trades", ""]);
+  assert.equal(rank({textContent: "Day 1, 9:33", dataset: {sort: "1573"}}), 1573);
+});
+
 test("historical replay reveals the signal, fills and result only at their bars", async () => {
   const nodes = {}, frames = [], window = {};
   const element = () => ({

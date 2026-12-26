@@ -11,8 +11,12 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+from trading_research import notify
+from trading_research.futures import server
 from trading_research.futures.contracts import contract
 from trading_research.futures.replay import Bar
 from trading_research.futures.server import ASSETS, Handler
@@ -79,7 +83,7 @@ sys.addaudithook(check)
 from trading_research.futures.server import Handler
 from trading_research.futures.workspace import snapshot
 assert len(snapshot()['markets']) == 2
-assert all(name.startswith('trading_research.futures') or name == 'trading_research'
+assert all(name.startswith('trading_research.futures') or name in ('trading_research', 'trading_research.notify')
            for name in sys.modules if name.startswith('trading_research'))
 """
             subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], cwd=tmp, check=True, timeout=15)
@@ -171,6 +175,33 @@ assert ports == [8597]
                 conn.close()
                 http.shutdown()
                 thread.join()
+
+    def test_tests_started_in_the_app_end_with_a_notification(self):
+        ideas = [dict(passed=True), dict(passed=False)]
+        self.assertIn("1 of 2 ideas passed", notify.message(dict(state="finished", ideas=ideas, total=2, error=None))[1])
+        self.assertIn("None of 1 ideas passed", notify.message(dict(state="finished", ideas=ideas[1:], total=1, error=None))[1])
+        self.assertIn("1 of 2 ideas are done", notify.message(dict(state="stopped", ideas=[], done=1, total=2, error="OSError"))[1])
+        self.assertIsNone(notify.message(dict(state="stopped", ideas=[], done=1, total=2, error=None)))
+        with patch.object(server.overnight, "authorize") as approve, patch.object(server.overnight, "resume") as resume:
+            server.INPUTS["/api/lab/approve"][1]("plan")
+            server.INPUTS["/api/lab/resume"][1]("plan")
+        approve.assert_called_once_with("plan", spawn=notify.spawn)
+        resume.assert_called_once_with("plan", spawn=notify.spawn, deliberate=True)
+
+    @unittest.skipUnless(find_spec("webview"), "needs pywebview")
+    def test_window_remembers_its_place_and_screen(self):
+        import app
+        box, normal = (SimpleNamespace(X=x, Y=20, Width=1200, Height=800) for x in (-9, 10))
+        window = SimpleNamespace(native=SimpleNamespace(WindowState="Maximized", Bounds=box, RestoreBounds=normal), get_current_url=lambda: url)
+        with TemporaryDirectory() as tmp, patch.object(app, "PLACE", Path(tmp) / "window.json"):
+            self.assertEqual(app.last_place(), {})
+            url = "http://127.0.0.1:1/#trades"
+            app.remember(window)
+            url = None  # closed while still loading, so the screen from last time stays
+            app.remember(window)
+            self.assertEqual(app.last_place(), dict(x=10, y=20, width=1200, height=800, maximized=True, screen="trades"))
+            app.PLACE.write_text("broken", encoding="utf-8")
+            self.assertEqual(app.last_place(), {})
 
     @unittest.skipUnless(sys.platform == "win32" and find_spec("webview"), "needs Windows and pywebview")
     def test_shortcut_carries_the_app_identity(self):

@@ -108,7 +108,7 @@
       <header><h2>Trade probabilities</h2><select id="in-pick" aria-label="Select tested idea"></select></header>
       <p id="in-baseline" class="take"></p>
       <div class="scroll"><table id="in-rates"></table></div>
-      <p class="dim take">Entry times use New York time. Target, stop and other exits are mutually exclusive. A profitable exit can occur before the target. The 95% Wilson ranges assume independent trades and may be too narrow when trades cluster.</p>
+      <p class="dim take">Entry times use New York time. Target, stop and other exits are mutually exclusive. A profitable exit can occur before the target. The 95% <dfn>Wilson ranges</dfn> assume independent trades and may be too narrow when trades cluster.</p>
       <p class="take" id="in-score"></p>
       <div id="in-calibration"></div>
       <div class="controls"><button class="button primary" id="in-replay" type="button">Replay trades</button><button class="button" id="in-report" type="button">Full report</button></div>
@@ -157,7 +157,7 @@
 
 <section id="prop" hidden>
   <h1 class="title">Prop</h1>
-  <div class="hero"><b id="pr-pass"></b><p><span>of evaluations pass</span><small>With a made-up trading record. Move the sliders to change it.</small></p></div>
+  <div class="hero"><b id="pr-pass"></b><p><span>of <dfn>evaluations</dfn> pass</span><small>With a made-up trading record. Move the sliders to change it.</small></p></div>
   <div class="picks" id="firms" role="group" aria-label="Firm"></div>
   <article class="cell rules"><h2 id="pr-name"></h2><dl class="facts" id="pr-facts"></dl><div><h3>Not confirmed or worth knowing</h3><ul id="pr-unsure"></ul></div></article>
   <div class="sheet prop">
@@ -167,7 +167,7 @@
       <label for="p-win">Trades won <output id="o-win"></output><input id="p-win" type="range" min="30" max="70" value="45"></label>
       <label for="p-reward">Win size, times the loss <output id="o-reward"></output><input id="p-reward" type="range" min="0.5" max="4" step="0.1" value="1.5"></label>
       <label for="p-stop">Stop, in points <output id="o-stop"></output><input id="p-stop" type="range" min="5" max="100" value="25"></label>
-      <label for="p-micros">Micro contracts <output id="o-micros"></output><input id="p-micros" type="range" min="1" max="40" value="5"></label>
+      <label for="p-micros"><dfn>Micro contracts</dfn> <output id="o-micros"></output><input id="p-micros" type="range" min="1" max="40" value="5"></label>
       <label id="pr-pathbox">Payout path <select id="p-path"></select></label></form>
       <div class="scroll"><table id="pr-table"></table></div><p class="take" id="pr-verdict" role="status"></p></article>
   </div>
@@ -212,7 +212,7 @@
   <div class="hero"><p><span id="sy-line"></span><small id="sy-sub"></small></p></div>
   <article class="sheet"><div class="cell"><h2>Overnight queue</h2><p class="take" id="sy-summary" role="status"></p>
     <label id="sy-opt" hidden><input type="checkbox" id="sy-recover"> Resume this approved plan after a crash when the app reopens</label>
-    <p class="take dim">Recovery waits for a stale heartbeat and a stopped worker. Manually stopped or failed runs require review.</p>
+    <p class="take dim">Recovery waits for a stale <dfn>heartbeat</dfn> and a stopped worker. Manually stopped or failed runs require review.</p>
     <a id="sy-results" href="#insights" hidden>Read the completion summary</a></div></article>
   <article class="sheet"><div class="cell main"><h2>Before you leave it overnight</h2><ul class="ready" id="sy-ready"></ul></div></article>
   <article class="sheet"><div class="cell minor"><h2>What keeps going without you</h2><div class="scroll"><table id="sy-work"></table></div></div></article>
@@ -222,5 +222,6 @@
 </main>
 </div>
 <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text"><form method="dialog"><h2 id="ask-title"></h2><p id="ask-text"></p><div class="controls"><button class="button" value="">Cancel</button><button class="button primary" id="ask-yes" value="yes"></button></div></form></dialog>
+<div id="note" role="tooltip" popover="manual"></div>
 </body>
 </html>

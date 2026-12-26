@@ -6,6 +6,7 @@ close the window. "python app.py --install" adds the desktop shortcut, which
 start.bat also copies to the Start menu.
 """
 import ctypes
+import json
 import socket
 import subprocess
 import sys
@@ -16,10 +17,12 @@ from pathlib import Path
 
 import webview
 
+from trading_research.notify import APP_ID
+
 ROOT = Path(__file__).resolve().parent
 TITLE = "Trading Research"
 ICON = ROOT / "assets" / "candles.ico"  # Windows remembers icons by this name and by APP_ID, so a new design needs both changed
-APP_ID = "TradingResearch.Desktop"  # the window and its shortcuts share this, so a taskbar pin opens this app and not plain Python
+PLACE = ROOT / "logs" / "futures" / "window.json"  # where the window was, and the screen it showed
 BACK, QUIET = "#0b0b0c", "#9ba7b0"  # --bg and --dim in night.css
 SPLASH = ROOT / "assets" / "splash.html"
 FAILED = f"""<body style="margin:0;padding:48px;background:{BACK};color:#f3f7f9;font:15px/24px 'Segoe UI',sans-serif">
@@ -68,6 +71,37 @@ def style_window(window):
     for attribute, color in ((34, BACK), (35, BACK), (36, QUIET)):  # border, title bar, title text
         value = ctypes.c_int(int(color[5:7] + color[3:5] + color[1:3], 16))  # Windows wants blue first
         ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, attribute, ctypes.byref(value), 4)
+
+
+def last_place():
+    try:
+        place = json.loads(PLACE.read_text(encoding="utf-8"))
+        return place if isinstance(place, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(window):
+    """Saves the window's size, position and screen as it closes."""
+    form = window.native
+    state, screen = str(form.WindowState), str(window.get_current_url()).partition("#")[2]
+    box = form.Bounds if state == "Normal" else form.RestoreBounds
+    PLACE.write_text(json.dumps(dict(x=box.X, y=box.Y, width=box.Width, height=box.Height, maximized=state == "Maximized",
+                                     screen=screen or last_place().get("screen", ""))), encoding="utf-8")
+
+
+def put_back(window):
+    """Opens the window where it was last closed. Stays centered if that spot is gone, like an unplugged monitor."""
+    from System.Drawing import Rectangle
+    from System.Windows.Forms import FormWindowState, Screen
+    place = last_place()
+    if not all(type(place.get(k)) is int for k in ("x", "y", "width", "height")):
+        return
+    box = Rectangle(place["x"], place["y"], place["width"], place["height"])
+    if Screen.FromRectangle(box).WorkingArea.IntersectsWith(Rectangle(box.X + 60, box.Y + 10, box.Width - 120, 20)):  # its title bar
+        window.native.Bounds = box
+    if place.get("maximized") is True:
+        window.native.WindowState = FormWindowState.Maximized
 
 
 def set_app_id(opener, *target):
@@ -120,6 +154,8 @@ def main():
         window = webview.create_window(TITLE, html=SPLASH.read_text(encoding="utf-8"), width=1440, height=920, min_size=(1000, 700), background_color=BACK)
         if sys.platform == "win32":
             window.events.before_show += style_window
+            window.events.before_show += put_back
+            window.events.closing += remember
 
         def open_dashboard():
             ready = wait_until_ready(url, server)
@@ -128,7 +164,8 @@ def main():
             if window not in webview.windows:  # closed while it was still opening
                 return
             if ready:
-                window.load_url(url)
+                screen = str(last_place().get("screen", ""))
+                window.load_url(url + ("#" + screen if screen.isalpha() else ""))
             else:
                 window.load_html(FAILED)
 

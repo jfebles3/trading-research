@@ -6,6 +6,30 @@
   const count = n => n.toLocaleString("en-US");
   const pct = v => Math.round(v * 100) + "%";
   const FAMILY = {continuation: "Continuation", ict: "ICT setups", session: "Session setups", retest: "Second chance"};
+  // Plain meanings for trading words. Any label or column with one of these names gets a dotted line and shows it when pointed at.
+  const WORDS = {
+    "micro contracts": "The small Nasdaq futures contract, MNQ. Each point the price moves is worth $2 per contract.",
+    size: "How many micro contracts were traded. Each point the price moves is worth $2 per contract.",
+    risked: "About what the trade would lose if it hit its stop.",
+    "worst drop": "The biggest fall from the highest point the total had reached.",
+    "tries counted": "Every idea tested so far, failures included. The more tries, the better one has to do before luck is ruled out.",
+    "wilson ranges": "The range the true rate probably falls in. Few trades make it wide, many make it narrow.",
+    "brier score": "Grades forecasts from 0 to 1. Lower is better: 0 is perfect, and always saying 50% scores 0.25.",
+    sharpe: "Average profit compared with how much it swings from day to day. Higher is steadier.",
+    "walk-forward": "Train on one period, test on the next, then move both forward and repeat.",
+    slippage: "Getting a slightly worse price than the one you expected.",
+    "positive at higher costs": "Still made money when trading costs were set higher than usual.",
+    "target first": "Share of trades that reached the profit target before the stop or the close.",
+    "avg. net": "Average profit or loss per trade, after costs.",
+    "vs. all": "How much better or worse than this idea's average trade.",
+    "search years": "The years used to look for ideas.",
+    "check years": "Later years kept back to check the best few.",
+    "loss limit": "How far the account can fall before the firm closes it. It follows the account up as it grows.",
+    evaluations: "The paid trial a firm makes you pass before it gives you a funded account.",
+    "no skill": "The same trading with no edge, to show what luck alone would do.",
+    heartbeat: "A time stamp that a running test keeps saving. When it goes stale, the run has stopped.",
+    r: "R is what the trade risked. +2R made twice that. −1R lost all of it.",
+  };
   const data = {};
   let screen = "", moving = 0, ready = false;
   const places = {};  // how far down each screen was, so coming back lands on the same spot
@@ -23,11 +47,40 @@
     node.append(...kids.filter(k => k != null));
     return node;
   }
+  const word = text => (WORDS[String(text).toLowerCase()] ? el("dfn", {tabindex: "0", "data-tip": WORDS[text.toLowerCase()]}, text) : text);
+  // A cell is its text, or [text, class, what to sort by when the text would sort wrong]
   const row = (cells, tag = "td") => el("tr", {}, ...cells.map(c => {
-    const [text, cls] = Array.isArray(c) ? c : [c];
-    return el(tag, cls ? {class: cls} : {}, text);
+    const [text, cls, sort] = Array.isArray(c) ? c : [c];
+    return el(tag, {...(cls && {class: cls}), ...(sort != null && {"data-sort": sort})}, tag === "th" ? word(text) : text);
   }));
   const table = (node, head, rows) => node.replaceChildren(el("thead", {}, row(head, "th")), el("tbody", {}, ...rows));
+  // A table that sorts when a column name is pressed: numbers from the top first, words from A first, the other way round, then as it was.
+  // The choice stays when new rows come in. Cells without a number in a number column go last.
+  const sorts = new Map(), letters = new Intl.Collator("en", {numeric: true});
+  function rank(cell) {
+    if (cell.dataset.sort) return +cell.dataset.sort;
+    const [, minus, digits] = cell.textContent.match(/^([+−-]?)\$?(\d[\d,]*\.?\d*)/) ?? [];
+    return digits ? digits.replaceAll(",", "") * (/[−-]/.test(minus) ? -1 : 1) : cell.textContent;
+  }
+  function sortable(node, head, rows, most = rows.length) {
+    const held = all(".sort", node).indexOf(document.activeElement);
+    const fill = () => {
+      const {at, way} = sorts.get(node) ?? {}, list = way ? rows.map(r => [rank(r.cells[at]), r]).sort(([a], [b]) =>
+        typeof a !== typeof b ? (typeof a === "number" ? -1 : 1) : way * (typeof a === "number" ? a - b : letters.compare(a, b))).map(([, r]) => r) : rows;
+      node.tBodies[0].replaceChildren(...list.slice(0, most));
+      all("th", node).forEach((th, i) => (way && i === at ? th.setAttribute("aria-sort", way > 0 ? "ascending" : "descending") : th.removeAttribute("aria-sort")));
+    };
+    table(node, head.map((name, i) => {
+      const [text, cls] = Array.isArray(name) ? name : [name], tip = WORDS[text.toLowerCase()];
+      return [el("button", {type: "button", class: "sort", ...(tip && {"data-tip": tip}), on: {click: () => {
+        const now = sorts.get(node), first = cls ? -1 : 1;
+        sorts.set(node, now?.at !== i || !now.way ? {at: i, way: first} : {at: i, way: now.way === first ? -first : 0});
+        fill();
+      }}}, text), cls];
+    }), []);
+    fill();
+    if (held >= 0) all(".sort", node)[held]?.focus();
+  }
   const tone = v => (v < 0 ? "bad" : v > 0 ? "good" : "");
   const pressed = (group, key, value) => all("button", group).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[key] === String(value))));
   const clock = minute => {
@@ -91,7 +144,7 @@
 
   const take = (...parts) => el("p", {class: "take"}, ...parts);
   const bold = text => el("b", {}, text);
-  const pairs = (node, list) => node.replaceChildren(...list.map(([label, value, cls]) => el("div", {}, el("dt", {}, label), el("dd", cls ? {class: cls} : {}, value))));
+  const pairs = (node, list) => node.replaceChildren(...list.map(([label, value, cls]) => el("div", {}, el("dt", {}, word(label)), el("dd", cls ? {class: cls} : {}, value))));
   // Follow the mouse along a line chart. draw(i) gives the chart with point i marked, tell(i) says what it is.
   function probe(canvas, count, draw, tell, shift = 0) {
     let at = null;
@@ -302,7 +355,7 @@
     const untested = m.finalists.filter(f => !f.trades).length;
     $("final-note").textContent = !m.finalists.length ? "No idea in this market was good enough to check." : untested ?
       `${untested} of ${m.finalists.length} never traded in the check years because their stops broke the old $50 limit. They get a second chance in the new test plan.` : "Checked once on later years.";
-    table($("finals"), m.finalists.length ? ["Idea", ["Search years", "n"], ["Check years", "n"], ["Sure it is not luck", "n"], ["Result", "n"]] : [], m.finalists.map(f => row([f.text,
+    sortable($("finals"), m.finalists.length ? ["Idea", ["Search years", "n"], ["Check years", "n"], ["Sure it is not luck", "n"], ["Result", "n"]] : [], m.finalists.map(f => row([f.text,
       [money(f.search), "n " + tone(f.search)], [f.trades ? `${money(f.check)} from ${f.trades} trades` : "No trades", "n"], [f.trades ? `${pct(f.sure)}, needs 99%` : "", "n"],
       [f.passed ? "Passed" : f.trades ? "Failed" : "Not tested", "n " + (f.passed ? "good" : f.trades ? "bad" : "")]])));
     lookup();
@@ -317,8 +370,8 @@
     const found = m.nets.map((net, i) => [i, net, rules[Math.floor(i / 40)], filters[i % 40]])
       .filter(([, net, rule, filter]) => net != null && (kind === "all" || net > 0 === (kind === "won")) && words.every(w => `${rule} ${filter}`.toLowerCase().includes(w))).sort((a, b) => b[1] - a[1]);
     pressed($("id-filter"), "show", kind);
-    $("id-found").textContent = found.length ? `${count(found.length)} ideas, best first. Profit is from the search years only.` : "No idea matches that.";
-    table($("id-table"), found.length ? ["Idea", "Only when", ["Profit", "n"], "Why it stopped"] : [], found.slice(0, most).map(([i, net, rule, filter]) => row([rule, filter === "no filter" ? "Always" : filter[0].toUpperCase() + filter.slice(1), [money(net), "n " + tone(net)], ended(i)])));
+    $("id-found").textContent = found.length ? `${count(found.length)} ideas. Profit is from the search years only.` : "No idea matches that.";
+    sortable($("id-table"), found.length ? ["Idea", "Only when", ["Profit", "n"], "Why it stopped"] : [], found.map(([i, net, rule, filter]) => row([rule, filter === "no filter" ? "Always" : filter[0].toUpperCase() + filter.slice(1), [money(net), "n " + tone(net)], ended(i)])), most);
     $("id-more").hidden = found.length <= most;
   }
   function describe() {
@@ -412,7 +465,7 @@
     all("[data-mark]").forEach(b => (b.disabled = open));
     const verdict = $("rv-verdict");
     if (!open) verdict.textContent = "Did the bot spot this setup correctly?";
-    else verdict.replaceChildren(el("b", {class: tone(card.result.r)}, `${card.result.r > 0 ? "+" : "−"}${Math.abs(card.result.r).toFixed(1)}R`), card.result.text + " That is before costs.");
+    else verdict.replaceChildren(el("b", {class: tone(card.result.r), tabindex: "0", "data-tip": WORDS.r}, `${card.result.r > 0 ? "+" : "−"}${Math.abs(card.result.r).toFixed(1)}R`), card.result.text + " That is before costs.");
     drawCard(open ? 1700 : 900);
   }
   let reviewRequest = 0;
@@ -437,8 +490,8 @@
     pairs($("rv-stats"), [["Ideas", result.ideas], ["Saved trades", count(result.trades)],
       ["Unique signals", count(result.checked)], ["Flagged", count(result.flagged), groups ? "bad" : ""]]);
     issues.hidden = !groups;
-    table(issues, ["Setup", "Finding", "Signals", "Example"], result.issues.map(i =>
-      row([i.name, i.reason, count(i.count), el("button", {type: "button", class: "button",
+    sortable(issues, ["Setup", "Finding", ["Signals", "n"], "Example"], result.issues.map(i =>
+      row([i.name, i.reason, [count(i.count), "n"], el("button", {type: "button", class: "button",
         on: {click: () => replayIdea(i.key, i.index)}}, "Replay")])));
     note.textContent = `Checks signal timing, direction, positive stop distance and available chart marks. Shared signals count once. Ideas without trades: ${result.empty}. Odds signals checked without original probabilities: ${result.partial}. Grades and personal ratings stay unchanged.`;
   }
@@ -955,9 +1008,9 @@
     fresh = false;
     for (const [node, draw] of [[$("tr-curve"), curve], [$("tr-under"), under], [$("bars"), each]]) probe(node, total.length, draw, point, node.id === "bars" ? .5 : 0);  // a bar covers the space before its point
     const price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
-    table($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([el("button", {type: "button", class: "link", on: {click: () => lookAt(t)}}, `Day ${t.day}, ${clock(t.opened)}`), botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
+    sortable($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([[el("button", {type: "button", class: "link", on: {click: () => lookAt(t)}}, `Day ${t.day}, ${clock(t.opened)}`), "", t.day * 1000 + t.opened], botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
     if (!list.length) $("tr-table").replaceChildren(el("caption", {class: "dim"}, "None so far."));
-    table($("tr-blocked"), d.blocked.length ? ["When", "Bot", "Why"] : [], d.blocked.map(b => row([`Day ${b.day}, ${clock(b.minute)}`, botName(b.bot), b.reason])));
+    sortable($("tr-blocked"), d.blocked.length ? ["When", "Bot", "Why"] : [], d.blocked.map(b => row([[`Day ${b.day}, ${clock(b.minute)}`, "", b.day * 1000 + b.minute], botName(b.bot), b.reason])));
   }
   $("tr-filter").onclick = event => {
     if (event.target.dataset.bot == null) return;
@@ -992,14 +1045,14 @@
         lit = b.key;
         draw(0);
       };
-      const line = row([flip, el("div", {}, b.name, el("small", {}, b.rule)), [b.trades ? `${b.wins} of ${b.trades}` : "No trades", "n"],
-        [best.length ? `${Math.max(...best)} of ${data.lab.checks.length}` : "Not run", "n"], [b.trades ? el("div", {class: "gain"}, mini, el("span", {}, money(b.net / 100))) : "", "n " + tone(b.net)]]);
+      const line = row([[flip, "", b.on ? 0 : 1], el("div", {}, b.name, el("small", {}, b.rule)), [b.trades ? `${b.wins} of ${b.trades}` : "No trades", "n", b.trades ? b.wins / b.trades : null],
+        [best.length ? `${Math.max(...best)} of ${data.lab.checks.length}` : "Not run", "n"], [b.trades ? el("div", {class: "gain"}, mini, el("span", {}, money(b.net / 100))) : "", "n " + tone(b.net), b.trades ? b.net : null]]);
       line.className = b.on ? "on" : "off";
       line.addEventListener("pointerenter", light);
       line.addEventListener("focusin", light);
       return line;
     });
-    table($("bt-list"), ["On", "Bot", ["Won", "n"], ["Tests passed", "n"], ["Practice", "n"]], rows);
+    sortable($("bt-list"), ["On", "Bot", ["Won", "n"], ["Tests passed", "n"], ["Practice", "n"]], rows);
     for (const [mini, b] of minis) paint(mini, Charts.curve(b.curve.map(v => v / 100), {plain: true}));
   }
   $("bt-reset").onclick = async () => {
@@ -1066,7 +1119,7 @@
       ["Approved tests", "Keep going", "Pause, then go on", "Stop. Press Carry on in Tests. Finished ideas are kept"],
       ["Practice market", "Stops and keeps its place", "Pauses", "Stops and keeps its place"],
       ["Paper trading on live prices", "Not built yet", "", ""]].map(cells => row(cells)));
-    table($("sy-jobs"), s.jobs?.length ? ["Job", "What it does", "Last run", "Next run", "State"] : [], [...s.jobs ?? []].sort((a, b) => !!a.retired - !!b.retired).map((j, i, all) => Object.assign(row([j.name, j.retired && j.does === all[i - 1]?.does ? "Same as above." : j.does, j.last ? when(j.last) + (j.ok ? "" : ", failed") : "Never", j.on ? when(j.next) : "Off", j.retired ? "Safe to delete" : j.on ? "On" : "Off"]), j.retired ? {className: "old"} : {})));
+    sortable($("sy-jobs"), s.jobs?.length ? ["Job", "What it does", "Last run", "Next run", "State"] : [], [...s.jobs ?? []].sort((a, b) => !!a.retired - !!b.retired).map(j => Object.assign(row([j.name, j.does, [j.last ? when(j.last) + (j.ok ? "" : ", failed") : "Never", "", j.last ? Date.parse(j.last) : null], [j.on ? when(j.next) : "Off", "", j.on && j.next ? Date.parse(j.next) : null], j.retired ? "Safe to delete" : j.on ? "On" : "Off"]), j.retired ? {className: "old"} : {})));
     if (!s.jobs?.length) $("sy-jobs").replaceChildren(el("caption", {class: "dim"}, s.jobs ? "None saved." : "Windows did not answer."));
   }
 
@@ -1118,11 +1171,11 @@
     if (!audit) return;
     const spread = sample => sample.spread == null ? "unavailable" : sample.spread.toFixed(4) + " across " + sample.usable + " scores";
     $("in-audit").replaceChildren(
-      take("Daily Sharpe dispersion was " + spread(audit.lab) + " for this plan and " + spread(audit.sweep) +
+      take("Daily ", word("Sharpe"), " dispersion was " + spread(audit.lab) + " for this plan and " + spread(audit.sweep) +
         " for Big Search. The luck test counts earlier attempts but uses this plan’s dispersion. The windows differ."),
-      take("This plan compares two halves of reused history. A separate walk-forward study still needs 504 training sessions, a one-session gap and 63-session test windows."),
+      take("This plan compares two halves of reused history. A separate ", word("walk-forward"), " study still needs 504 training sessions, a one-session gap and 63-session test windows."),
       take("MNQ fees per side are $" + (audit.fee_cents / 100).toFixed(2) + " in the model and $" +
-        (audit.official_fee_cents / 100).toFixed(2) + " in Lucid’s commission table as checked on " + audit.checked + ". Spread and slippage are separate."),
+        (audit.official_fee_cents / 100).toFixed(2) + " in Lucid’s commission table as checked on " + audit.checked + ". Spread and ", word("slippage"), " are separate."),
       ...audit.unresolved.map(text => take(text)));
   }
 
@@ -1135,15 +1188,15 @@
     $("in-baseline").textContent = base ? "All trades · " + pct(base.baseline_rate) + " profitable · " +
       cash(base.baseline_expectancy_cents) + " average net per trade. Compare each group with this baseline." : "No filled trades in this test.";
     const range = (v, lo, hi) => el("span", {}, bold(pct(v)), el("small", {}, pct(lo) + "–" + pct(hi)));
-    table($("in-rates"), base ? ["Entry ET", "Side", "Trades", "Target first", "Stop", "Other", "Profitable", "Avg. net", "vs. all"] : [],
-      rates.map(r => row([periods[r.time_of_day], r.side, count(r.n), range(r.target_rate, r.target_low, r.target_high),
-        pct(r.stops / r.n), pct(r.other / r.n), range(r.rate, r.wilson_low, r.wilson_high),
-        [cash(r.expectancy_cents), tone(r.expectancy_cents)], cash(r.expectancy_cents - r.baseline_expectancy_cents)])));
+    sortable($("in-rates"), base ? ["Entry ET", "Side", ...["Trades", "Target first", "Stop", "Other", "Profitable", "Avg. net", "vs. all"].map(name => [name, "n"])] : [],
+      rates.map(r => row([[periods[r.time_of_day], "", order.indexOf(r.time_of_day)], r.side, ...[[count(r.n)], [range(r.target_rate, r.target_low, r.target_high), "", r.target_rate],
+        [pct(r.stops / r.n)], [pct(r.other / r.n)], [range(r.rate, r.wilson_low, r.wilson_high), "", r.rate],
+        [cash(r.expectancy_cents), tone(r.expectancy_cents)], [cash(r.expectancy_cents - r.baseline_expectancy_cents)]].map(([text, cls = "", sort]) => [text, "n " + cls, sort])])));
     const s = insightRun.scores[insightKey];
-    $("in-score").textContent = s?.n ? "Did time and direction improve target forecasts? On " + count(s.n) +
-      " trades after a 20-trade warmup, the Brier score was " + s.conditional.toFixed(4) + " versus " + s.baseline.toFixed(4) +
-      " using all prior trades. Lower is better. Each estimate uses only earlier trades, with small groups pulled toward the baseline. This is exploratory." :
-      "More than 20 trades are needed to compare forecasts.";
+    $("in-score").replaceChildren(...s?.n ? ["Did time and direction improve target forecasts? On " + count(s.n) +
+      " trades after a 20-trade warmup, the ", word("Brier score"), " was " + s.conditional.toFixed(4) + " versus " + s.baseline.toFixed(4) +
+      " using all prior trades. Lower is better. Each estimate uses only earlier trades, with small groups pulled toward the baseline. This is exploratory."] :
+      ["More than 20 trades are needed to compare forecasts."]);
     const bins = insightRun.calibration.find(c => c.idea_key === insightKey)?.bins;
     const box = $("in-calibration");
     box.replaceChildren();
@@ -1153,6 +1206,25 @@
       box.append(el("h2", {}, "Saved odds model · profit calibration"), el("div", {class: "scroll"}, grid));
     }
   }
+
+  // Meanings of words. Pointing at one, tapping it or reaching it with Tab shows the note, and Escape or moving on hides it.
+  const note = $("note"), quiet = () => note.togglePopover(false);
+  function explain({target}) {
+    const at = target.closest?.("[data-tip]");
+    if (!at) return quiet();
+    note.textContent = at.dataset.tip;
+    at.setAttribute("aria-describedby", "note");
+    note.togglePopover(true);
+    const box = at.getBoundingClientRect(), below = box.bottom + 8 + note.offsetHeight < innerHeight;
+    note.style.left = clamp(box.left, 8, innerWidth - note.offsetWidth - 8) + "px";
+    note.style.top = (below ? box.bottom + 8 : box.top - note.offsetHeight - 8) + "px";
+  }
+  for (const type of ["pointerover", "focusin"]) document.addEventListener(type, explain);
+  document.addEventListener("focusout", quiet);
+  document.documentElement.addEventListener("pointerleave", quiet);
+  addEventListener("scroll", quiet, true);
+  addEventListener("keydown", event => event.key === "Escape" && quiet());
+  all("dfn").forEach(d => d.replaceWith(word(d.textContent)));
 
   // Screens and start
 
