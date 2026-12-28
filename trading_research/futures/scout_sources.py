@@ -24,13 +24,19 @@ from .connections import credential
 MAX_BYTES = 1_000_000
 TIMEOUT = 8
 SOURCES = (
-    ("github", "https://api.github.com/search/repositories?q=MNQ+trading+strategy&sort=updated&per_page=10", "github"),
-    ("arxiv", "https://export.arxiv.org/api/query?search_query=all%3AMNQ+OR+all%3A%22Nasdaq+futures%22+OR+all%3A%22index+futures%22&sortBy=submittedDate&start=0&max_results=10", "rss"),
+    ("github", "https://api.github.com/search/repositories", "github"),
+    ("arxiv", "https://export.arxiv.org/api/query?search_query=all%3AMNQ+OR+all%3A%22Nasdaq+futures%22+OR+all%3A%22index+futures%22&sortBy=submittedDate&max_results=50", "rss"),
     ("youtube", "https://www.googleapis.com/youtube/v3/search", "youtube"),
 )
-VIDEO_TOPICS = ("opening range breakout", "liquidity sweep", "overnight high low", "previous day high low", "pullback",
+# 23 is prime, so nights do not keep landing on the same topics.
+TOPICS = ("opening range breakout", "liquidity sweep", "overnight high low", "previous day high low", "pullback",
                 "break and retest", "fair value gap", "silver bullet", "gap fill", "initial balance", "failed breakout",
-                "order block", "market structure shift", "9:30 open", "scalping", "mean reversion", "order flow")
+                "order block", "market structure shift", "9:30 open", "scalping", "mean reversion", "order flow",
+          "5 minute opening range", "15 minute ORB", "retest of previous day high", "overnight range breakout",
+          "failed opening range", "initial balance breakout", "stop and target rules")
+MARKETS = ("NQ futures", "MNQ", "Nasdaq futures")
+# Free limits: GitHub allows 60 page reads an hour, YouTube 100 searches a day over a ten hour night.
+GITHUB_SEARCHES, VIDEO_SEARCHES = 2, 5
 ALLOWED_HOSTS = {urllib.parse.urlsplit(endpoint).hostname for _, endpoint, _ in SOURCES}
 
 
@@ -92,12 +98,25 @@ def _source_text(title, description):
     return (title + ". " + _plain(description))[:MAX_BYTES]
 
 
-def _videos(endpoint, key):
-    """Return full descriptions for one topic an hour. Search results only hold a short snippet."""
+def _searches(kind, endpoint, key):
+    """Yield one response per search. Each hour moves on to new topics and wordings."""
+    if kind == "rss":
+        yield _get(endpoint)
+        return
     turn = int(time.time() // 3600)
+    count = VIDEO_SEARCHES if kind == "youtube" else GITHUB_SEARCHES
+    for n in range(turn * count, (turn + 1) * count):
+        words = f"{MARKETS[n // len(TOPICS) % len(MARKETS)]} {TOPICS[n % len(TOPICS)]}"
+        if kind == "youtube":
+            yield _videos(endpoint, key, words, "date" if n // (len(TOPICS) * len(MARKETS)) % 2 else "relevance")
+        else:
+            yield _get(endpoint + "?" + urllib.parse.urlencode(dict(q=words + " in:name,description,readme", per_page=25)))
+
+
+def _videos(endpoint, key, words, order):
+    """Return full descriptions for one search. Search results only hold a short snippet."""
     query = dict(part="id", type="video", maxResults=50, relevanceLanguage="en", fields="items/id/videoId",
-                 order="date" if turn // len(VIDEO_TOPICS) % 2 else "relevance",
-                 q=f"NQ futures {VIDEO_TOPICS[turn % len(VIDEO_TOPICS)]} strategy rules")
+                 order=order, q=words + " strategy rules")
     found = json.loads(_get(endpoint + "?" + urllib.parse.urlencode(query), key))
     ids = [i["id"]["videoId"] for i in found.get("items", [])]
     if not ids:
@@ -257,14 +276,14 @@ def extract(title, url, text):
     return {"url": url, "title": title, "card": card, "reason": reason}
 
 
-def discover(limit=20):
+def discover(limit=400):
     """Search bounded free public feeds and return at most ``limit`` candidates.
 
     Individual source failures are skipped so one unavailable feed cannot block
     the others. Discovery never writes to Scout storage.
     """
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
-        raise ValueError("limit must be an integer from 1 to 100")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be an integer from 1 to 500")
     results, seen = [], set()
     per_source = math.ceil(limit / len(SOURCES))
     for name, endpoint, kind in SOURCES:
@@ -274,9 +293,9 @@ def discover(limit=20):
                             "reason": "Source unavailable: YOUTUBE_API_KEY is not set in .env.", "error": True})
             continue
         try:
-            raw = _videos(endpoint, key) if key else _get(endpoint)
             added = 0
-            for title, url, text in _feed_candidates(kind, raw):
+            found = (row for raw in _searches(kind, endpoint, key) for row in _feed_candidates(kind, raw))
+            for title, url, text in found:
                 if url in seen:
                     continue
                 seen.add(url)

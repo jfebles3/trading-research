@@ -317,7 +317,7 @@ def _cycle(db, directory, clock):
         if not last or last["next_fetch"] <= stamp:
             with db:
                 db.execute("UPDATE nights SET state='searching' WHERE night=?", (night,))
-            items = scout_sources.discover(limit=30)
+            items = scout_sources.discover()
             warnings = _annotate(items, db, directory)
             with db:
                 db.execute("BEGIN IMMEDIATE")

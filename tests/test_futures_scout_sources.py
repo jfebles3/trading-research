@@ -63,7 +63,8 @@ class ScoutSourceTests(TestCase):
         videos = json.dumps({"items": [
             {"id": "aB3_-567890", "snippet": {"title": "Range video", "description": "Stop < 10 points,\ntarget 20 points."}},
             {"id": "bB3_-567890", "snippet": {"title": "Advert", "description": "Join my group."}}]}).encode()
-        with patch.object(scout_sources, "_get", side_effect=[api, atom, hits, videos]) as get, \
+        with patch.object(scout_sources, "GITHUB_SEARCHES", 1), patch.object(scout_sources, "VIDEO_SEARCHES", 1), \
+                patch.object(scout_sources, "_get", side_effect=[api, atom, hits, videos]) as get, \
                 patch.object(scout_sources, "credential", return_value="secret-key"):
             found = scout_sources.discover(10)
         self.assertEqual(get.call_count, 4)
@@ -73,6 +74,19 @@ class ScoutSourceTests(TestCase):
         self.assertNotIn("secret-key", str([c.args[0] for c in get.call_args_list]) + str(found))
         self.assertIsNone(found[0]["card"])  # feed text lacks both explicit risk distances
         self.assertNotIn("error", found[0])
+
+    def test_each_hour_searches_new_topics_within_the_free_limits(self):
+        def night(kind, start):
+            with patch.object(scout_sources, "_get", return_value=b"{}") as get:
+                for hour in range(start, start + 10):
+                    with patch.object(scout_sources.time, "time", return_value=hour * 3600):
+                        list(scout_sources._searches(kind, "https://example.test/search", "key"))
+            return [call.args[0] for call in get.call_args_list]
+        for kind, count in (("github", 20), ("youtube", 50)):
+            first = night(kind, 1000)
+            self.assertEqual(len(set(first)), len(first))
+            self.assertEqual(len(first), count)
+        self.assertNotEqual(night("github", 1000), night("github", 1024))
 
     def test_discover_limit_and_network_failure(self):
         with self.assertRaises(ValueError):
