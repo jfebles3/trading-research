@@ -305,6 +305,19 @@ class AssumedTests(unittest.TestCase):
         # cost per micro 2 * (175 + (3 + 2) * 50) = 850, so 1700 for two: win 8000-1700, loss -4000-1700
         self.assertEqual({d.net for d in out}, {6300, -5700})
 
+    def test_a_firm_can_set_its_own_commission(self):
+        # cost per micro 2 * (50 + (1 + 1) * 50) = 300
+        self.assertEqual({d.net for d in prop.assumed(50, 2, 10, 1, sessions=100, fee_cents=50)}, {3700, -2300})
+        from trading_research.futures import lab
+        self.assertEqual(lab.COSTS["fee_cents"], prop.PRESETS["lucid"].fee_cents)
+        self.assertEqual(study.COSTS["MNQ"]["fee_cents"], 100)  # earlier studies keep the costs they were graded on
+        payload = dict(win=50, reward=2, stop=10, micros=1, path="lucid", daily=False)
+        with patch.object(prop, "assumed", side_effect=RuntimeError) as made:
+            for path, fee in (("lucid", 50), ("standard", None)):
+                with self.assertRaises(RuntimeError):
+                    prop.run(payload | dict(path=path))
+                self.assertEqual(made.call_args.kwargs["fee_cents"], fee)
+
     def test_rates_and_validation(self):
         self.assertEqual(sum(d.net > 0 for d in prop.assumed(99, 2, 10, 1, sessions=300)), 297)
         odd = prop.assumed(50, 2, 20.5, 1, sessions=100)  # risk 4100, cost 400
@@ -322,7 +335,7 @@ class AssumedTests(unittest.TestCase):
     def test_rules_are_validated(self):
         standard = prop.PRESETS["standard"]
         for bad in (dict(trail="weekly"), dict(target=0), dict(max_loss=-1), dict(month_days=0), dict(daily_loss=0),
-                    dict(payout_share=0), dict(split=1.5), dict(monthly=-1), dict(scaling=()),
+                    dict(payout_share=0), dict(split=1.5), dict(monthly=-1), dict(fee_cents=-1), dict(scaling=()),
                     dict(scaling=((10, 5),)), dict(scaling=((0, 5), (0, 6))), dict(scaling=((0, 5), (100, 6), (50, 7)))):
             with self.assertRaises(ValueError, msg=bad):
                 replace(standard, **bad)

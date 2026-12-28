@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RISK = 30_000  # cents a trade may lose. Chosen from firm rules and made-up records, before any setup was tested.
 MOST = 20  # micros a new funded account may hold at Lucid and Topstep
 LIMIT = study.DRAWDOWN * RISK // study.RISK  # the same limit as earlier studies: 20 full losses
-COSTS = dict(study.COSTS["MNQ"], margin_cents=10_000)  # intraday margin never binds at this size
+# Intraday margin never binds at this size. The commission is the main firm's own.
+COSTS = dict(study.COSTS["MNQ"], margin_cents=10_000, fee_cents=prop.PRESETS[prop.FIRM].fee_cents)
 CAPITAL = 5_000_000
 MIN_TRADES = 100
 CONTROL = 20  # random entries drawn for each real trade

@@ -25,8 +25,8 @@ def audit(directory=history.DIRECTORY):
     earlier = study._read(directory, "SELECT result FROM sweep_ideas WHERE root=?", ("MNQ",))
     return dict(routing=False, lab=_spread(latest), sweep=_spread(earlier),
                 prior=current.get("prior"), fee_cents=lab.COSTS["fee_cents"],
-                official_fee_cents=50, checked="2026-12-26",
-                unresolved=["Verify the purchase and reset prices for the selected account.",
+                official_fee_cents=50, checked="2026-12-27",
+                unresolved=["Confirm the $124.90 coupon price and $124 reset at checkout. They can change.",
                             "Confirm the platform's open-position mark and fee timing.",
                             "Verify withdrawal processing and the transition after five payouts."])
 

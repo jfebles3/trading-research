@@ -47,6 +47,7 @@ class Rules:
     funded_trail: str | None = None  # when the funded account trails differently from the evaluation
     buffer: int = 0  # profit that has to stay in the account; only what is above it can be paid out
     max_payouts: int | None = None  # then the firm moves the trader to a live account, which is not simulated
+    fee_cents: int | None = None  # commission for one side of one MNQ. None uses the older studies' assumption
 
     def __post_init__(self):
         if self.trail not in ("eod", "intraday", "static") or self.funded_trail not in (None, "eod", "intraday", "static"):
@@ -66,6 +67,8 @@ class Rules:
                       "win_day", "win_days", "payout_days", "min_days", "lock", "buffer"):
             if getattr(self, field) < 0:
                 raise ValueError(f"{field} cannot be negative")
+        if self.fee_cents is not None and self.fee_cents < 0:
+            raise ValueError("fee_cents cannot be negative")
         rows = self.scaling
         if not rows or rows[0][0] != 0 or any(a[0] >= b[0] for a, b in zip(rows, rows[1:])):
             raise ValueError("scaling must start at 0 and have strictly rising balances")
@@ -77,11 +80,12 @@ _STANDARD = Rules("Topstep 50K, standard payouts", "2026-12-25")
 PRESETS = {"standard": _STANDARD,
            "consistency": replace(_STANDARD, name="Topstep 50K, consistency payouts", win_days=0,
                                   payout_consistency=0.40, payout_cap=300_000),
-           # Both are sold for one fee, so month_days never comes round. Prices are third-party listings.
-           "lucid": Rules("Lucid Trading, LucidFlex 50K", "2026-12-25", daily_loss=None, eval_consistency=0.40, min_days=3,
-                          eval_contracts=40, monthly=17_600, reset=12_300, activation=0, month_days=10 ** 6,
+           # Both are sold for one fee, so month_days never comes round. Lucid's prices are
+           # from its own site with the site coupon and no daily loss limit. The rapid price is a third-party listing.
+           "lucid": Rules("Lucid Trading, LucidFlex 50K", "2026-12-27", daily_loss=None, eval_consistency=0.40, min_days=3,
+                          eval_contracts=40, monthly=12_490, reset=12_400, activation=0, month_days=10 ** 6,
                           scaling=((0, 20), (100_000, 30), (200_000, 40)), payout_min=50_000, payout_fee=0, lock=10_000,
-                          max_payouts=5),
+                          max_payouts=5, fee_cents=50),
            "rapid": Rules("MyFundedFutures, Rapid 50K", "2026-12-25", daily_loss=None, eval_consistency=0.50, eval_contracts=40,
                           monthly=20_900, reset=20_900, activation=0, month_days=10 ** 6, scaling=((0, 40),), win_days=0,
                           payout_share=1.0, payout_cap=10 ** 9, payout_min=50_000, payout_fee=0, lock=10_000,
@@ -89,9 +93,10 @@ PRESETS = {"standard": _STANDARD,
 FIRM = "lucid"  # the owner's first choice: the lab's payout test and the paper desk use it
 FIRMS = (
     dict(key="lucid", name="Lucid Trading", plan="LucidFlex 50K", paths=("lucid",),
-         facts=(("Bots", "Allowed, evaluation and funded"), ("Price", "About $176 once, reset about $123"), ("Payout", "5 days of $150 or more"),
+         facts=(("Bots", "Allowed, evaluation and funded"), ("Price", "$124.90 once with the site coupon, reset $124"), ("Payout", "5 days of $150 or more"),
                 ("Loss limit", "$2,000, moves at day end")),
-         unsure=("Prices come from review sites", "No official page says how a bot may connect"),
+         unsure=("The coupon price can change, so check it at checkout", "Not stated: whether open losses count against the loss limit during the day",
+                 "No page mentions direct API access, only platforms such as NinjaTrader and Tradovate"),
          link="https://support.lucidtrading.com/en/articles/11404728-other-trading-activities"),
     dict(key="topstep", name="Topstep", plan="50K Combine", paths=("standard", "consistency"),
          facts=(("Bots", "Allowed through its own API"), ("Price", "$49 a month, then $149"), ("Payout", "5 days of $150 or more"),
@@ -344,7 +349,7 @@ def _number(value, label, low, high):
     return value
 
 
-def assumed(win, reward, stop, micros, sessions=1000, seed=41):
+def assumed(win, reward, stop, micros, sessions=1000, seed=41, fee_cents=None):
     """A made-up MNQ record with one trade a session. Not market evidence."""
     _number(win, "win", 1, 99)
     _number(reward, "reward", 0.1, 20)
@@ -354,7 +359,8 @@ def assumed(win, reward, stop, micros, sessions=1000, seed=41):
     if isinstance(sessions, bool) or not isinstance(sessions, int) or sessions < 1:
         raise ValueError("sessions must be a positive whole number")
     c = study.COSTS["MNQ"]
-    cost = micros * 2 * (c["fee_cents"] + (c["slippage_ticks"] + (c["spread_ticks"] + 1) // 2) * MNQ_TICK_CENTS)
+    fee = c["fee_cents"] if fee_cents is None else fee_cents
+    cost = micros * 2 * (fee + (c["slippage_ticks"] + (c["spread_ticks"] + 1) // 2) * MNQ_TICK_CENTS)
     risk = round(stop * MNQ_POINT_CENTS * micros)
     rng = random.Random(seed)
     # An exact number of wins, so chance cannot move the win rate that was asked for.
@@ -435,7 +441,7 @@ def run(payload):
     rules = PRESETS[payload["path"]]
     if not payload["daily"]:
         rules = replace(rules, daily_loss=None)
-    days = assumed(payload["win"], payload["reward"], payload["stop"], payload["micros"])
+    days = assumed(payload["win"], payload["reward"], payload["stop"], payload["micros"], fee_cents=rules.fee_cents)
     return compare(days, rules) | {"routing": False, "assumed": True, "fan": fan(days, rules),
                                    "limits": [rules.target / 100, -rules.max_loss / 100]}
 

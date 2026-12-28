@@ -72,7 +72,7 @@ Back up the local history directory separately. The lab journal, archived report
 
 ## Prop firm simulator
 
-The **Prop** screen plays a made-up MNQ record through Lucid Trading, Topstep or MyFundedFutures 50K rules as read on 2026-12-25: trailing loss limit, daily limit, consistency, resets, fees, contract limits and payouts. It simulates 500 years of 252 sessions and shows the same record with its average profit removed, since luck alone can earn payouts.
+The **Prop** screen plays a made-up MNQ record through Lucid Trading, Topstep or MyFundedFutures 50K rules. Lucid's prices and $0.50 MNQ commission were read on 2026-12-27, the rest on 2026-12-25. The other two firms use an assumed $1.00 commission. It models the trailing loss limit, daily limit, consistency, resets, fees, contract limits and payouts. It simulates 500 years of 252 sessions and shows the same record with its average profit removed, since luck alone can earn payouts.
 
 `python -m trading_research.futures.prop KEY` does the same for a saved MNQ rule on the development history. That history has already been used for research, so the result is not new evidence. Rules live in `PRESETS` in [prop.py](trading_research/futures/prop.py). Check them against the firm's site before relying on a number.
 

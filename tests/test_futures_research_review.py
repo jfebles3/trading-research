@@ -28,7 +28,7 @@ class ReviewTests(TestCase):
         day, _, _, _, _, result = fixture()
         original = prop.from_result(result, day.bars)
         stress = review.liquidation_stress(result, day.bars, lab.COSTS)
-        self.assertEqual(stress.low, original.low - 200)
+        self.assertEqual(stress.low, original.low - 100 - lab.COSTS["fee_cents"])
         self.assertEqual(stress.net, original.net)
         result.update(net_cents=-1000, reason="stop")
         self.assertEqual(review.liquidation_stress(result, day.bars, lab.COSTS).low, -1000)
