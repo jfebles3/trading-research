@@ -233,6 +233,8 @@ def _card(title, url, text):
 
 def _closest(field):
     """The archived Lab idea this entry resembles, so a repeat of a rejected idea is visible."""
+    if scout.average(field):
+        return "None. The Lab has not tested moving averages"
     at = scout.level(field)
     if not at:
         return "MNQ price threshold"
@@ -249,7 +251,8 @@ def _closest(field):
 
 
 def proposal(title, url, rule, side, stop, leave, origin="Source describes"):
-    risk = {"fixed": "fixed risk", "candle": "a stop past the signal candle", "range": "a stop past the far side of the range"}[stop["type"]]
+    risk = {"fixed": "fixed risk", "candle": "a stop past the signal candle", "range": "a stop past the far side of the range",
+            "atr": f"a stop {stop['value']:g} times the {stop['unit']}"}[stop["type"]]
     if rule["field"] in scout.GAPS:
         risk = {"candle": "a stop past the gap's first candle", "range": "a stop past the far side of the gap"}.get(stop["type"], risk)
     mechanism = (f"{origin} a {rule['field']}-threshold entry with {risk} and a {leave['type'].replace('_', ' ')} exit. "
@@ -299,7 +302,7 @@ def discover(limit=400):
                 if url in seen:
                     continue
                 seen.add(url)
-                results.append(dict(extract(title, url, text), provider=name, excerpt=text[:6000]))
+                results.append(dict(extract(title, url, text), provider=name, excerpt=text[:40000]))
                 added += 1
                 if len(results) >= limit:
                     return results

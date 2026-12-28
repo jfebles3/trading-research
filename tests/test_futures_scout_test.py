@@ -131,7 +131,35 @@ class LevelEntries(TestCase):
             self.assertEqual(self.trade(day, both), (4, 8, side))
         self.assertEqual(scout_test._one_day(touch, scout_test._trade(touch, {}, both)), scout_test._one_day(flipped, scout_test._trade(flipped, {}, both)))
 
+    def test_averages_match_a_hand_calculation_and_restart_at_a_roll(self):
+        rows = [(c, c + 2, c - 2, c) for c in (10, 20, 30, 20, 60)]
+        card = level_card("cross_ema2_sma3", "crosses_above")
+        card["stop"] = dict(type="atr", value=1.5, unit="atr2")
+        first, second = bars(*rows[:3]), bars(*rows[3:], (60, 62, 58, 60))
+        after = scout_test._lines([first, second], card)[1]
+        # EMA2 starts at 15, then 25, 21.67, 47.22. SMA3 is 20, 23.33, 36.67. True ranges are 4, 12, 12, 12, 42, so the ATR runs 8, 10, 11, 26.5.
+        self.assertAlmostEqual(after["1m", 1]["ema2"], 47.2222, 3)
+        self.assertAlmostEqual(after["1m", 1]["sma3"], 36.6667, 3)
+        self.assertAlmostEqual(after["1m", 1]["atr2"], 26.5)
+        self.assertEqual(self.trade(second, card, dict(lines=after)), (2, 40, "long"))
+        self.assertEqual(self.trade(second, dict(card, entry=dict(card["entry"], side="both")), dict(lines=after)), (1, 16, "short"))
+        rolled = SimpleNamespace(date=second.date, bars=tuple(Bar(b.at, "MNQM20", b.open_ticks, b.high_ticks, b.low_ticks, b.close_ticks) for b in second.bars))
+        self.assertIsNone(self.trade(rolled, card, dict(lines=scout_test._lines([first, rolled], card)[1])))
+
+    def test_later_bars_never_change_an_average(self):
+        card = level_card("cross_close_ema2", "crosses_above")
+        rows = [(10, 12, 8, 10), (10, 12, 8, 9), (9, 30, 8, 28), (28, 30, 20, 21)]
+        short, full = (scout_test._lines([bars(*rows[:n])], card)[0] for n in (3, 4))
+        self.assertEqual(short, {k: v for k, v in full.items() if k in short})
+
     def test_impossible_rules_are_refused(self):
+        for field, operator in (("cross_ema9_ema9", "crosses_above"), ("cross_ema0_ema9", "crosses_above"), ("cross_close_ema9", "gt")):
+            with self.assertRaises(ValueError):
+                level_card(field, operator)
+        value = level_card("touch_gap_high", "gt")
+        value["stop"] = dict(type="atr", value=2, unit="atr14")
+        with self.assertRaisesRegex(ValueError, "ATR"):
+            scout_test.validate(value)
         with self.assertRaises(ValueError):
             level_card("touch_gap_high", "gt", side="short")
         value = level_card("touch_gap_high", "gt")
@@ -150,6 +178,12 @@ class LevelEntries(TestCase):
         value["stop"] = dict(type="range", value=0, unit="ticks")
         with self.assertRaisesRegex(ValueError, "level"):
             scout_test.validate(value)
+
+    def test_the_whole_screen_runs_with_averages(self):
+        value = level_card("cross_close_ema3", "crosses_above")
+        value["stop"] = dict(type="atr", value=2, unit="atr5")
+        with patch("trading_research.futures.scout_test.history.load", return_value=(days(), [])):
+            self.assertGreater(scout_test.evaluate(value, attempts=5, directory="unused")["trades"], 0)
 
     def test_the_whole_screen_runs_with_overnight_levels_and_ignores_a_contract_roll(self):
         sample = days()

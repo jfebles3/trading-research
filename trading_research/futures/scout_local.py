@@ -57,7 +57,7 @@ ACTIONS = {"reject": r"\bswe(?:ep|pt)\w*|\breclaim\w*|\breject\w*|\bfail(?:s|ed|
 BUYS, SELLS = (re.compile(rf"\b(?:{words})\b", re.I) for words in ("buy|buying|bought|longs?", "sell|selling|sold|shorts?|shorting"))
 MARKET = re.compile(r"\bM?NQ\b|\bnasdaq\b", re.I)
 # The screen cannot reproduce these, so a source that uses one is never simplified into a plain level trade.
-UNSUPPORTED = re.compile(r"\b(?:RSI|MACD|VWAP|volume|delta|order flow|moving averages?|[ES]MA|ATR|ADX|bollinger|fibonacci|"
+UNSUPPORTED = re.compile(r"\b(?:RSI|MACD|VWAP|volume|delta|order flow|ADX|bollinger|fibonacci|"
                          r"order block|pullback(?! (?:in)?to (?:[\w-]+ ){0,3}(?:FVG|fair value|gap))|trail\w*|break ?even|scal(?:e|ing) (?:in|out)|partials?|half(?! hour)|divergence|news|"
                          r"consecutive|in a row|second|(?:first|final|two|multiple) targets?|tp ?[12]|FOMC|VIX)\b", re.I)
 GAP = re.compile(r"\bFVGs?\b|\bfair value gaps?\b", re.I)
@@ -67,6 +67,12 @@ GAP_EXTRAS = re.compile(r"\b(?:IFVG|inver\w+|swe(?:ep|pt)\w*|reclaim\w*|fail\w*|
                         r"at least|minimum|larger|bigger|wider|\d{1,2}(?::\d\d)? ?[ap]\.?m|\d{1,2}:\d\d(?!:))\b|50%", re.I)
 # Ordinary words that only matter in the entry's own sentence
 GAP_LIMITS = re.compile(r"\b(?:between|before|after \d|until|only|if|unless|first (?!candle)|swings?)\b", re.I)
+AVERAGE = re.compile(r"\b(?:moving averages?|[ES]MA(?:s|\d+)?)\b", re.I)
+LINE = r"(?:(\d{1,3})[ -]?(?:(?:period|bar|candle) )?(ema|sma|exponential moving average|simple moving average)\b|\b(ema|sma) ?\(?(\d{1,3})\b(?![ -]?m)\)?)"
+TRUE_RANGE = re.compile(r"\bATRs?(?:\d+)?\b|\baverage true range\b", re.I)
+OTHER_MARKET = re.compile(r"\b(?:M?ES|S&P|M?YM|Dow|M?GC|gold|M?CL|crude|oil|M2K|RTY|Russell|forex|[A-Z]{3}/?USD|bitcoin|BTC|stocks?|shares?)\b", re.I)
+# A sentence like "only trade with rising volume" governs a rule written anywhere on its page
+REQUIRED = re.compile(r"\b(?:only|must|requir\w*|confirm\w*|filter\w*|avoid|unless|never|need\w*)\b", re.I)
 RETURNS = r"\breturn|\bretrace|\bpull(?:s|ing)? ?back|\bcomes? back|\bre-?test|\btap|\btouch|\brevisit|\btrades? (?:back )?(?:in)?to\b|\bdips? (?:back )?into\b|\blimit\b"
 SIZE = r"(\d+|five|fifteen|thirty|sixty)"
 OPENING = (rf"\b(?:first|opening) {SIZE}[ -]?m(?:in(?:ute)?s?)?\b(?! (?:clos|candle|bar))", rf"\b{SIZE}[ -]?m(?:in(?:ute)?)? (?:opening range|orb\b|initial balance)")
@@ -82,6 +88,8 @@ READ = dict(
     exit=dict(type="number"), exit_unit=dict(type="string", enum=["ticks", "points", "risk_multiple", "minutes", "session_close", "unclear"]))
 READ_GAP = {k: v for k, v in READ.items() if k not in ("action", "level", "close")}
 READ_GAP["stop_unit"] = dict(type="string", enum=["ticks", "points", "first_candle", "gap_edge", "unclear"])
+READ_AVERAGE = {k: v for k, v in READ.items() if k not in ("action", "level", "close")}
+READ_AVERAGE["stop_unit"] = dict(type="string", enum=["ticks", "points", "signal_candle", "unclear"])
 STRICT = ("Set complete to false if the entry, candle size, stop or exit is missing, vague or a range of values, if the text only warns against or "
           "asks about the trade, or if it gives several different strategies. Set other_conditions to true if any further filter must also hold. Never fill in a missing value.")
 
@@ -172,6 +180,44 @@ def _gap_entry(got, entry, text):
     return side, dict(field=f"touch_gap_{edge}", operator=operator, value=0, unit="ticks", timeframe=f"{got['minutes']}m")
 
 
+def _lines(text):
+    """The averages a text names with both a kind and a length, such as ema20."""
+    return [f"{'ema' if (a or b).startswith('e') else 'sma'}{int(n or m)}" for n, a, b, m in re.findall(LINE, text)]
+
+
+def _average_entry(got, entry, text):
+    """A candle closing across an average, or one average crossing another. text and entry are lower case."""
+    way = r"(?: back)? (above|below|over|under) (?:the |its |a )?"
+    found = re.search(LINE + r"(?: line)? cross(?:es|ed|ing)?" + way + LINE, entry) or re.search(r"\bclos(?:es?|ed|ing)" + way + LINE, entry)
+    lines, sizes = found and _lines(found[0]), {int(m) for m in re.findall(r"\b(\d+)[ -]?m(?:in(?:ute)?)?s? (?:bar|candle|chart|clos|time ?frame)", text)}
+    # Another average, level or action anywhere means the quotation is not the whole rule
+    if (not found or set(_lines(text)) != set(lines) or len(set(lines)) != len(lines) or 0 in {int(name[3:]) for name in lines} or sizes != {got["minutes"]}
+            or not sizes <= {1, 2, 3, 5, 10, 15, 30, 60} or any(re.search(w, text) for w in (*LEVELS.values(), *ACTIONS.values()))):
+        return None
+    side = "both" if BUYS.search(text) and SELLS.search(text) else "long" if BUYS.search(text) else "short"
+    ways = [m[1] in ("above", "over") for m in re.finditer(r"\b(above|below|over|under)\b", entry)]
+    if got["side"] != side or len(ways) != (2 if side == "both" else 1):
+        return None
+    if side == "both":
+        # "Sell" alone may only close the long, so a short must be named
+        if ways[0] == ways[1] or not re.search(r"\bshort", entry) or not BUYS.search(entry) or (BUYS.search(entry).start() < SELLS.search(entry).start()) != ways[0]:
+            return None
+    operator = "crosses_above" if side == "both" or ways[0] else "crosses_below"
+    return side, dict(field="cross_" + "_".join(["close"] * (len(lines) == 1) + lines), operator=operator, value=0, unit="ticks", timeframe=f"{got['minutes']}m")
+
+
+def _atr_stop(got, stop, text):
+    """A multiple of the entry candles' ATR, measured from the entry. The text must state one ATR length."""
+    length = r"\batr ?\(?(\d{1,2})\b(?!\.\d)\)?|\b(\d{1,2})[ -](?:period|bar|candle) (?:atr|average true range)\b"
+    lengths = {int(a or b) for a, b in re.findall(length, text)}
+    numbers = re.findall(r"\d+(?:\.\d+)?", re.sub(length, "atr", stop))
+    if (len(lengths) != 1 or min(lengths) < 2 or got["stop_unit"] != "atr" or len(numbers) != 1 or float(numbers[0]) != got["stop"] or not .1 <= got["stop"] <= 20
+            or re.search(r"\b(?:dail\w+|days?|hourly|hours?|weekly)\b", text)
+            or re.search(r"\b(?:lows?|highs?|swing|candle|bar|wick|range|max\w*|min\w*|least|or|plus|buffer|percent)\b|%", re.sub(length, "atr", stop))):
+        return None
+    return dict(type="atr", value=got["stop"], unit=f"atr{lengths.pop()}")
+
+
 def _gap_stop(got, stop, side):
     """A fixed distance, or a place past the gap's first candle or its far side."""
     first = re.search(r"\b(?:candle (?:1|one)|(?:first|1st) candle)\b", stop)
@@ -210,6 +256,11 @@ def _stop(got, stop, side):
 
 def _leave(got, leave, stop):
     unit = got["exit_unit"]
+    if TRUE_RANGE.search(leave):  # the same ATR sets both distances, so their ratio is the multiple of the risk
+        numbers = re.findall(r"\d+(?:\.\d+)?", re.sub(r"\batr ?\(?\d+\b(?!\.\d)\)?|\b\d+[ -](?:period|bar|candle) (?=atr|average)", "atr", leave))
+        if unit != "atr" or stop["type"] != "atr" or len(numbers) != 1 or float(numbers[0]) != got["exit"] or not .1 <= got["exit"] / stop["value"] <= 50:
+            return None
+        return dict(type="risk_multiple", value=got["exit"] / stop["value"], unit="r")
     multiple = re.search(r"(\d+(?:\.\d+)?) ?r\b", leave)
     if multiple and not re.search("tick|point|min", leave):  # "3R" is three stops, even when the model has already done the sum
         got["exit"], unit = float(multiple[1]), "risk_multiple"
@@ -226,15 +277,53 @@ def _leave(got, leave, stop):
     return dict(type="time_limit" if unit == "minutes" else "fixed_target", value=value, unit="minutes" if unit == "minutes" else "ticks")
 
 
+def _passages(page):
+    """Parts of a long or mixed page that could each hold one whole rule: a side, candle size, entry, stop and exit close together."""
+    ends = [0, *(m.end() for m in re.finditer(r"[.!?] ", page)), len(page)]
+    found, last = [], 0
+    for stop in re.finditer(r"\bstop|\brisk", page, re.I):
+        if stop.start() < last:
+            continue
+        start = max(e for e in ends if e <= max(0, stop.start() - 700))
+        last = min(e for e in ends if e >= min(len(page), stop.end() + 350))
+        part = page[start:last]
+        if (re.search(r"\btarget|\bprofit|\bexit|\d ?r\b|\bclose of|\bsession", part, re.I) and re.search(r"\d[ -]?m(?:in(?:ute)?)?s?\b", part, re.I)
+                and re.search(r"clos|cross|gap", part, re.I) and (MARKET.search(part) or not OTHER_MARKET.search(part))):
+            found.append(part[:6000])
+    return found
+
+
 def read_rule(title, text):
-    """Turn prose into one supported rule, or None. The model only points at words. Every number must appear in its quotation."""
-    text = re.sub(r"\s+", " ", title + ". " + text)[:6000]
-    if not MARKET.search(text) or UNSUPPORTED.search(text) or not (BUYS.search(text) or SELLS.search(text)):
+    """Turn prose into one supported rule, or None. A page that mentions things the screen cannot test is read one passage at a time."""
+    page = re.sub(r"\s+", " ", title + ". " + text)
+    if not MARKET.search(page):
+        return None
+    if len(page) <= 6000 and not UNSUPPORTED.search(page):
+        return _read(page)
+    if any(REQUIRED.search(s) and (UNSUPPORTED.search(s) or AVERAGE.search(s)) for s in re.split(r"(?<=[.!?]) ", page)):
+        return None
+    return next(filter(None, map(_read, _passages(page))), None)
+
+
+def _read(text):
+    """The model only points at words. Every number must appear in its quotation."""
+    if UNSUPPORTED.search(text) or not (BUYS.search(text) or SELLS.search(text)):
         return None
     gap = bool(GAP.search(text))
-    if gap and GAP_EXTRAS.search(text):
+    average, atr = bool(AVERAGE.search(text)), bool(TRUE_RANGE.search(text))
+    if gap and (average or atr or GAP_EXTRAS.search(text)):
         return None
+    fields, strict = READ_AVERAGE if average else READ, STRICT
+    if atr:
+        fields = {**fields, **{k: dict(type="string", enum=[*fields[k]["enum"], "atr"]) for k in ("stop_unit", "exit_unit")}}
+        strict = "A distance given as a multiple of the average true range has unit atr, and its number is the multiple. " + STRICT
     got = ask(
+        "Read one Nasdaq futures strategy that enters when a candle closes across a moving average or when one moving average crosses another. "
+        "minutes is the candle size. side is both when the source gives matching long and short versions. "
+        "The stop is a fixed distance (ticks or points) or past the signal candle (signal_candle, use 0). "
+        "The exit is a fixed distance, a multiple of the stop (risk_multiple, give the multiple itself), a number of minutes held, or session_close (use 0). "
+        "First copy the evidence. entry_quote, stop_quote and exit_quote are whole phrases in the excerpt's own words, character for character, never these label names. "
+        "entry_quote says what crosses what. " + strict, dict(excerpt=text), fields) if average else ask(
         "Read one Nasdaq futures strategy that trades the return to a fair value gap. A fair value gap is the space three candles leave between the first and third. "
         "minutes is the candle size the gap forms on. side is both when the source gives matching long and short versions. "
         "The stop is a fixed distance (ticks or points), past the gap's first candle (first_candle), or past the far side of the gap (gap_edge); use 0 for the last two. "
@@ -248,8 +337,8 @@ def read_rule(title, text):
         "minutes is the candle size. side is both when the source gives matching long and short versions; then level and close describe the long version. "
         "The stop is a fixed distance (ticks or points), past the signal or sweep candle (signal_candle), or at the opposite side of the range (range_edge); use 0 for the last two. "
         "The exit is a fixed distance, a multiple of the stop (risk_multiple, give the multiple itself), "
-        "a number of minutes held, or session_close (use 0). First copy the evidence. entry_quote, stop_quote and exit_quote are whole phrases in the excerpt's own words, character for character, never these label names. entry_quote runs from the candle close to the level. " + STRICT,
-        dict(excerpt=text), READ)
+        "a number of minutes held, or session_close (use 0). First copy the evidence. entry_quote, stop_quote and exit_quote are whole phrases in the excerpt's own words, character for character, never these label names. entry_quote runs from the candle close to the level. " + strict,
+        dict(excerpt=text), fields)
     quotes = [got[k] for k in ("entry_quote", "stop_quote", "exit_quote")]
     if (got["complete"] is not True or got["other_conditions"] is not False or got.get("level") == "other"
             or any(not isinstance(q, str) or len(q) < 2 or q not in text for q in quotes)):
@@ -260,14 +349,15 @@ def read_rule(title, text):
     at = lower.index(entry)
     ends = [m.end() for m in re.finditer(r"[.!?] ", lower)]
     sentence = lower[max([e for e in ends if e <= at], default=0):min([e for e in ends if e >= at + len(entry)], default=len(lower))]
-    if gap and GAP_LIMITS.search(sentence):
+    if (gap or average) and GAP_LIMITS.search(sentence):
         return None
-    enter = _gap_entry if gap else _entry
+    enter = _gap_entry if gap else _average_entry if average else _entry
     found = enter(got, entry, lower) or enter(got, sentence, lower)
     # Without this a missing stop is filled in from the target
     if stop == leave or (re.search(r"\btarget|\bprofit", stop) and not re.search(r"\bstop|\brisk|\bsl\b|\blos[es]", stop)):
         return None
-    stop = found and (_gap_stop if gap else _stop)(got, stop, found[0])
+    # An ATR that does not size the stop is a filter
+    stop = found and (_atr_stop(got, stop, lower) if atr else (_gap_stop if gap else _stop)(got, stop, found[0]))
     leave = stop and _leave(got, leave, stop)
     return dict(side=found[0], stop=stop, exit=leave, quotes=quotes, rule=found[1]) if leave else None
 

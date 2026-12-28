@@ -64,6 +64,36 @@ class Reader(TestCase):
             self.assertIsNone(self.read(text + extra, **reply))
             self.assertFalse(self.asked, extra)
 
+    def test_an_average_cross_with_an_atr_stop(self):
+        text = "NQ: buy when the 9 EMA crosses above the 21 EMA on the 5-minute chart. Stop 1.5 ATR(14) from entry. Target 3 ATR."
+        reply = dict(entry_quote="buy when the 9 EMA crosses above the 21 EMA", stop_quote="Stop 1.5 ATR(14) from entry", exit_quote="Target 3 ATR",
+                     stop=1.5, stop_unit="atr", exit=3, exit_unit="atr")
+        got = self.read(text, **reply)
+        self.assertEqual(got["rule"], dict(field="cross_ema9_ema21", operator="crosses_above", value=0, unit="ticks", timeframe="5m"))
+        self.assertEqual((got["stop"], got["exit"]), (dict(type="atr", value=1.5, unit="atr14"), dict(type="risk_multiple", value=2, unit="r")))
+        scout_test.validate(scout_sources.proposal("Post", "https://example.test/a", got["rule"], got["side"], got["stop"], got["exit"], "Local AI read"))
+        for old, new in (("ATR(14)", "ATR"), (" Target", " Only above the 200 SMA. Target"), (" Target", " Use the daily chart for bias. Target"), ("5-minute", "daily")):
+            self.assertIsNone(self.read(text.replace(old, new), **{k: v.replace(old, new) if isinstance(v, str) and k != "exit_quote" else v for k, v in reply.items()}), new)
+        for change in (dict(minutes=15), dict(side="short"), dict(stop=2), dict(exit=2), dict(stop_unit="points")):
+            self.assertIsNone(self.read(text, **{**reply, **change}), change)
+        both = text.replace(" on the", ", short when it crosses below, on the")
+        quote = "buy when the 9 EMA crosses above the 21 EMA, short when it crosses below"
+        self.assertEqual(self.read(both, **{**reply, "side": "both", "entry_quote": quote})["side"], "both")
+        self.assertIsNone(self.read(both.replace("short when", "sell when"), **{**reply, "side": "both", "entry_quote": quote.replace("short when", "sell when")}))
+        filtered = TEXT + " Only when the ATR is rising."
+        self.assertIsNone(self.read(filtered))
+        self.assertIsNone(self.read(TEXT + " Only above the 50 EMA."))
+
+    def test_a_rule_is_read_apart_from_unrelated_parts_of_its_page(self):
+        filler = "Traders have used charts for many years and this page explains some history. " * 20
+        for page in (TEXT + " " + filler + "VWAP is a popular line.", filler + "Volume was high last year. " + filler + TEXT, filler * 5 + TEXT):
+            self.assertEqual(self.read(page), self.read(), page[-60:])
+        for rule in ("Only take this trade above VWAP.", "Rising volume must confirm the break.", "Avoid trades under the 50 EMA."):
+            self.assertIsNone(self.read(TEXT + " " + filler + rule + " VWAP is a line."))
+            self.assertFalse(self.asked, rule)
+        self.assertIsNone(self.read(filler + "Nasdaq volume was high. " + filler + TEXT.replace("MNQ", "ES")))
+        self.assertFalse(self.asked)
+
     def test_unsupported_sources_never_reach_the_model(self):
         for text in (TEXT.replace("MNQ", "ES"), TEXT + " Only above VWAP.", TEXT + " Trail the rest.", TEXT + " Final target 60."):
             self.assertIsNone(self.read(text))

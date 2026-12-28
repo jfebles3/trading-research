@@ -30,6 +30,11 @@
   const value = (form, name) => form.elements.namedItem(name).value.trim();
   function ruleText(rule) {
     if (/^touch_gap_/.test(rule.field)) return `price returns to a ${rule.timeframe} ${rule.operator === "gt" ? "bullish" : "bearish"} fair value gap`;
+    const cross = /^cross_(\w+)_(\w+)$/.exec(rule.field);
+    if (cross) {
+      const [fast, slow] = cross.slice(1).map(name => name === "close" ? "close" : `${name.slice(3)} ${name.slice(0, 3).toUpperCase()}`);
+      return `${rule.timeframe} ${fast} ${rule.operator.replaceAll("_", " ")} the ${slow}`;
+    }
     const [, action, period, edge] = /^(close_vs|reject|retest)_([a-z]+\d*)_(high|low)$/.exec(rule.field) || [];
     if (!action || rule.value) return `${rule.field} ${rule.operator.replaceAll("_", " ")} ${rule.value} ${rule.unit} on ${rule.timeframe}`;
     const level = `${{previous: "yesterday's", overnight: "the overnight"}[period] || `the first ${period.slice(7)} minutes'`} ${edge}`;
@@ -62,7 +67,7 @@
     const both = card.entry?.side === "both" ? " Shorts mirror it." : "";
     const extra = card.stop?.value ? `${card.stop.value} ${card.stop.unit} past` : "Past";
     const gap = /^touch_gap_/.test(card.entry?.conditions?.[0]?.field);
-    const stop = {candle: `${extra} the ${gap ? "gap's first" : "signal"} candle`, range: `${extra} the far side of the ${gap ? "gap" : "range"}`}[card.stop?.type] || `${card.stop?.value} ${card.stop?.unit}`;
+    const stop = {candle: `${extra} the ${gap ? "gap's first" : "signal"} candle`, range: `${extra} the far side of the ${gap ? "gap" : "range"}`, atr: `${card.stop?.value} times the ${card.stop?.unit?.slice(3)}-candle ATR`}[card.stop?.type] || `${card.stop?.value} ${card.stop?.unit}`;
     const rows = [
       ["Mechanism", card.mechanism], ["Entry", `${both ? "long" : card.entry?.side || ""}: ${conditions}.${both}`],
       ["Stop", stop], ["Exit", card.exit?.type === "session_close" ? "Session close" : card.exit?.type === "risk_multiple" ? `${card.exit.value} times the risk` : `${card.exit?.type}: ${card.exit?.value} ${card.exit?.unit}`],

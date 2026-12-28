@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 import math
 from statistics import mean, stdev
 
@@ -56,6 +57,54 @@ def _series(day, timeframe):
     return out
 
 
+def _smoother(kind, length):
+    """A running average. EMA and Wilder's ATR start from a simple average, as charting platforms do."""
+    seen, value = deque(maxlen=length), None
+
+    def add(number):
+        nonlocal value
+        seen.append(number)
+        if len(seen) < length:
+            return None
+        if kind == "sma" or value is None:
+            value = sum(seen) / length
+        else:
+            value += (number - value) * (1 / length if kind == "atr" else 2 / (length + 1))
+        return value
+    return add
+
+
+def _lines(days, card):
+    """Each session's averages by (timeframe, bar index). They carry over regular sessions and restart at a contract roll."""
+    crosses = [(rule["timeframe"], rule["field"], scout.average(rule["field"])) for rule in card["entry"]["conditions"] if scout.average(rule["field"])]
+    wanted = {}
+    for timeframe, _, pair in crosses:
+        wanted.setdefault(timeframe, set()).update(set(pair) - {"close"})
+    if card["stop"]["type"] == "atr":
+        wanted.setdefault(card["entry"]["conditions"][0]["timeframe"], set()).add(card["stop"]["unit"])
+    symbol, out = None, []
+    for day in days:
+        if day.bars[0].symbol != symbol:
+            symbol, closes, gaps = day.bars[0].symbol, {}, {}
+            smoothers = {(timeframe, name): _smoother(name[:3], int(name[3:])) for timeframe, names in wanted.items() for name in names}
+        lines = {}
+        for timeframe, names in wanted.items():
+            for end, candle in _series(day, timeframe):
+                close = candle["close"]
+                before = closes.get(timeframe, close)
+                closes[timeframe] = close
+                true_range = max(candle["high"], before) - min(candle["low"], before)
+                now = {"close": close, **{name: smoothers[timeframe, name](true_range if name.startswith("atr") else close) for name in names}}
+                for own, field, (fast, slow) in crosses:
+                    if own == timeframe and now[fast] is not None and now[slow] is not None:
+                        gap = now[fast] - now[slow]
+                        now[field] = gaps.get((own, field)), gap
+                        gaps[own, field] = gap
+                lines[timeframe, end] = now
+        out.append(lines)
+    return out
+
+
 def _level(period, edge, day, index, prior):
     """The price of a level at this bar, or None before it is known."""
     if not period.startswith("opening"):
@@ -68,6 +117,9 @@ def _level(period, edge, day, index, prior):
 
 def _condition(rule, current, previous, day, index, prior):
     field = rule["field"]
+    if scout.average(field):
+        before, now = prior["lines"][rule["timeframe"], index].get(field, (None, None))
+        return before is not None and (before <= 0 < now if rule["operator"] == "crosses_above" else before >= 0 > now)
     if at := scout.level(field):
         action, period, edge = at
         reference = _level(period, edge, day, index, prior)
@@ -145,8 +197,8 @@ def _sides(card):
     """The one-sided rules in a card. A two-sided card is written for longs and mirrored for shorts."""
     if card["entry"]["side"] != "both":
         return [card]
-    swap = {"high": "low", "low": "high", "gt": "lt", "lt": "gt"}
-    mirrored = [dict(rule, field=rule["field"].rsplit("_", 1)[0] + "_" + swap[scout.level(rule["field"])[2]],
+    swap = {"high": "low", "low": "high", "gt": "lt", "lt": "gt", "crosses_above": "crosses_below", "crosses_below": "crosses_above"}
+    mirrored = [dict(rule, field=rule["field"] if scout.average(rule["field"]) else rule["field"].rsplit("_", 1)[0] + "_" + swap[scout.level(rule["field"])[2]],
                      operator=swap[rule["operator"]], value=-rule["value"]) for rule in card["entry"]["conditions"]]
     return [dict(card, entry=dict(side="long", conditions=card["entry"]["conditions"])),
             dict(card, entry=dict(side="short", conditions=mirrored))]
@@ -155,6 +207,9 @@ def _sides(card):
 def _risk(day, start, prior, card):
     """Stop distance in ticks from the fill, or None when the fill is already past the stop."""
     stop = card["stop"]
+    if stop["type"] == "atr":
+        size = prior["lines"][card["entry"]["conditions"][0]["timeframe"], start - 1][stop["unit"]]
+        return size and max(1, round(size * stop["value"]))
     ticks = _ticks(stop["value"], stop["unit"])
     if stop["type"] == "fixed":
         return ticks
@@ -275,6 +330,7 @@ def evaluate(card, *, attempts, directory):
     nights = {}
     if any("overnight" in rule["field"] for rule in card["entry"]["conditions"]):
         nights = {d.date: dict(night_high=c.night_high, night_low=c.night_low) for d, c in zip(*setups.market("MNQ", directory))}
+    lines = _lines(days, card)
     all_trades, stressed_trades, risks = [], [], []
     split_reports = []
     for test_start in range(study.TRAIN + study.PURGE, len(days), study.TEST):
@@ -283,7 +339,7 @@ def evaluate(card, *, attempts, directory):
         for i in range(test_start, test_end):
             # Yesterday's prices belong to another contract after a roll, so they are not levels today.
             joined = days[i].bars[0].symbol == days[i - 1].bars[0].symbol
-            prior = {**(_prior(days[i - 1]) if joined else {}), **nights.get(days[i].date, {})}
+            prior = {**(_prior(days[i - 1]) if joined else {}), **nights.get(days[i].date, {}), "lines": lines[i]}
             trade = _trade(days[i], prior, card)
             risks.append(trade[1] if trade else 0)
             fold_trades += bool(trade)

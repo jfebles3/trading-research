@@ -68,6 +68,12 @@ def level(field):
     return found and found.groups()
 
 
+def average(field):
+    """The two lines of a moving average cross, such as ("close", "ema20") or ("ema9", "ema21"), or None."""
+    found = re.fullmatch(r"cross_(close|[es]ma[1-9]\d{0,2})_([es]ma[1-9]\d{0,2})", field)
+    return found and found[1] != found[2] and found.groups()
+
+
 def _number(value, name, low=-1_000_000, high=1_000_000):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number from {low} to {high}")
@@ -78,7 +84,7 @@ def _rule(value, name):
     if not isinstance(value, dict) or set(value) != {"field", "operator", "value", "unit", "timeframe"}:
         raise ValueError(f"{name} must have exactly field, operator, value, unit, timeframe")
     field = value["field"]
-    if not isinstance(field, str) or field not in FIELDS:
+    if not isinstance(field, str) or field not in FIELDS and not average(field):
         raise ValueError(f"{name}.field is unsupported")
     if not isinstance(value["operator"], str) or value["operator"] not in OPS:
         raise ValueError(f"{name}.operator is unsupported")
@@ -87,6 +93,8 @@ def _rule(value, name):
     timeframe = value["timeframe"]
     if not isinstance(timeframe, str) or not re.fullmatch(r"(?:1|2|3|5|10|15|30|60|240)m|session|prior_session", timeframe):
         raise ValueError(f"{name}.timeframe must be a supported minute interval or session")
+    if average(field) and (value["operator"] not in ("crosses_above", "crosses_below") or value["value"] != 0 or value["unit"] != "ticks"):
+        raise ValueError(f"{name} must cross above or below 0 ticks")
     at = level(field)
     if at and at[0] != "close_vs":
         beyond = "gt" if (at[2] == "high") == (at[0] in ("retest", "touch")) else "lt"
@@ -105,22 +113,26 @@ def _exact(card):
         raise ValueError(f"entry.conditions must contain 1 to {MAX_CONDITIONS} conditions")
     rules = [_rule(row, f"entry.conditions[{i}]") for i, row in enumerate(conditions)]
     levels = [level(row["field"]) for row in rules]
-    if entry["side"] == "both" and not all(levels):
-        raise ValueError("A two-sided entry needs price levels it can mirror. Write its conditions for the long side.")
+    if entry["side"] == "both" and not all(at or average(row["field"]) for at, row in zip(levels, rules)):
+        raise ValueError("A two-sided entry needs price levels or average crosses it can mirror. Write its conditions for the long side.")
     if GAPS & {row["field"] for row in rules}:
         if len(rules) > 1:
             raise ValueError("A fair value gap must be the only condition")
         if entry["side"] == "short" and rules[0]["operator"] == "gt" or entry["side"] != "short" and rules[0]["operator"] == "lt":
             raise ValueError("Longs trade touch_gap_high and shorts touch_gap_low")
     stop, exit_rule = card.get("stop"), card.get("exit")
-    if not isinstance(stop, dict) or set(stop) != {"type", "value", "unit"} or stop["type"] not in ("fixed", "candle", "range"):
-        raise ValueError("stop must be {type: fixed, candle or range, value, unit: ticks or points}")
+    if not isinstance(stop, dict) or set(stop) != {"type", "value", "unit"} or stop["type"] not in ("fixed", "candle", "range", "atr"):
+        raise ValueError("stop must be {type: fixed, candle, range or atr, value, unit: ticks, points or the ATR such as atr14}")
     if stop["type"] == "range" and not levels[0]:
         raise ValueError("A range stop needs a price level entry")
+    if stop["type"] == "atr":
+        # The value is a multiple of the entry timeframe's average true range at the signal.
+        if GAPS & {row["field"] for row in rules} or not re.fullmatch(r"atr(?:[2-9]|[1-9]\d)", str(stop["unit"])) or not _number(stop["value"], "stop.value", 0.1, 20):
+            raise ValueError("An ATR stop needs a candle close entry and a unit from atr2 to atr99")
     # A candle or range stop sits past that extreme. Its value is the extra distance, which may be zero.
-    if stop["unit"] not in ("ticks", "points") or _number(stop["value"], "stop.value", 0.000001 if stop["type"] == "fixed" else 0, 100_000) < 0:
+    elif stop["unit"] not in ("ticks", "points") or _number(stop["value"], "stop.value", 0.000001 if stop["type"] == "fixed" else 0, 100_000) < 0:
         raise ValueError("stop must use a positive bounded tick or point distance")
-    if not float(stop["value"] * (4 if stop["unit"] == "points" else 1)).is_integer():
+    if stop["type"] != "atr" and not float(stop["value"] * (4 if stop["unit"] == "points" else 1)).is_integer():
         raise ValueError("MNQ stops must resolve to whole ticks")
     if not isinstance(exit_rule, dict) or set(exit_rule) != {"type", "value", "unit"}:
         raise ValueError("exit must have exactly type, value, unit")
@@ -147,7 +159,7 @@ def _signature(root, entry, stop, exit_rule):
     stop_ticks = float(stop["value"]) * (4 if stop["unit"] == "points" else 1)
     exit_value = None if exit_rule["value"] is None else float(exit_rule["value"])
     if stop["type"] != "fixed":
-        stop_ticks = [stop["type"], stop_ticks]
+        stop_ticks = [stop["unit"] if stop["type"] == "atr" else stop["type"], stop_ticks]
     raw = json.dumps([root, entry["side"], conditions, stop_ticks, exit_rule["type"], exit_value])
     return hashlib.sha256(raw.encode()).hexdigest()
 
