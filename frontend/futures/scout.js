@@ -204,30 +204,36 @@
       return details;
     };
     const error = $("p", "scout-alert"); error.hidden = true; error.setAttribute("role", "alert");
-    const configure = async (enabled, budget, buttonNode) => {
+    let on = false;
+    const paint = data => {
+      on = !!data.enabled;
+      power.replaceChildren(on ? "Turn off Scout" : "Turn on Scout");
+      power.disabled = false;
+      morning.replaceChildren(morningSummary(data));
+    };
+    const configure = async (enabled, buttonNode) => {
+      const n = Number(budget.value);
+      if (!Number.isInteger(n) || n < 1 || n > 10) { error.hidden = false; error.textContent = "Choose between 1 and 10 strategies per night."; return; }
       buttonNode.disabled = true;
       try {
-        const updated = await call("scout/configure", {enabled, budget});
-        morning.replaceChildren(morningSummary(updated));
-        return updated;
-      } catch (e) { error.hidden = false; error.textContent = e.message || "Could not update the overnight schedule."; throw e; }
+        paint(await call("scout/configure", {enabled, budget: n}));
+        error.hidden = true;
+      } catch (e) { error.hidden = false; error.textContent = e.message || "Could not update the overnight schedule."; }
       finally { buttonNode.disabled = false; }
     };
+    const power = button("Turn on Scout", () => configure(!on, power), "scout-button scout-primary");
+    power.disabled = true;
+    intro.append($("div", "scout-power", power, $("p", "scout-muted", "Turning Scout on approves this standing overnight schedule: free searches and development tests, up to your nightly limit, until you turn it off.")));
     const controls = $("section", "scout-panel scout-overnight");
     controls.append($("h2", "", "Overnight review"), $("p", "scout-muted", "Scout searches public feeds hourly between 20:00 and 06:00 local time. The app must be running and the computer awake. Unfinished work resumes after restart during that window. Approval covers free searches and development tests only. Pausing lets the active test finish."));
     const schedule = $("form", "scout-schedule");
-    const enabledLabel = $("label", "scout-check"); const enabled = $("input"); enabled.type = "checkbox"; enabled.name = "enabled";
-    enabledLabel.append(enabled, $("span", "", "I approve this standing overnight schedule and strategy limit"));
     const budgetLabel = $("label", "scout-field"); budgetLabel.append($("span", "", "Strategies per night (1–10)"));
     const budget = $("input"); budget.type = "number"; budget.name = "budget"; budget.min = "1"; budget.max = "10"; budget.step = "1"; budget.value = "10"; budget.required = true; budgetLabel.append(budget);
-    const saveSchedule = $("button", "scout-button scout-primary", "Save schedule"); saveSchedule.type = "submit";
-    schedule.append(enabledLabel, budgetLabel, saveSchedule);
-    schedule.addEventListener("submit", async event => {
+    const saveSchedule = $("button", "scout-button scout-primary", "Save limit"); saveSchedule.type = "submit";
+    schedule.append(budgetLabel, saveSchedule);
+    schedule.addEventListener("submit", event => {
       event.preventDefault();
-      const n = Number(budget.value);
-      if (!Number.isInteger(n) || n < 1 || n > 10) { error.hidden = false; error.textContent = "Choose between 1 and 10 strategies per night."; return; }
-      try { const updated = await configure(enabled.checked, n, saveSchedule); enabled.checked = !!updated.enabled; budget.value = String(updated.budget); }
-      catch {}
+      configure(on, saveSchedule);
     });
     const importer = $("form", "scout-import"); importer.append($("h3", "", "Queue a public source"), input("Title", "title", {maxlength: 1000}), input("Source URL (HTTPS)", "url", {type: "url", maxlength: 1000}), input("Pasted source text", "text", {long: true, rows: 5, maxlength: 20000}));
     const importButton = $("button", "scout-button", "Queue source"); importButton.type = "submit"; importer.append(importButton);
@@ -280,10 +286,8 @@
     panel.append($("h2", "", "Source review"), list);
     root.append(intro, status, error, morning, library(call), controls, panel, research);
     refresh().catch(e => { status.textContent = "Scout status could not be loaded."; error.textContent = e.message || "Could not load Scout."; error.hidden = false; });
-    watchSummary(morning, () => call("scout/morning").then(data => {
-      morning.replaceChildren(morningSummary(data));
-    }).catch(e => { error.hidden = false; error.textContent = e.message; }));
-    call("scout/morning").then(data => { morning.replaceChildren(morningSummary(data)); enabled.checked = !!data.enabled; budget.value = String(data.budget ?? 10); }).catch(e => { morning.replaceChildren($("p", "scout-alert", e.message || "Scout summary could not be loaded.")); });
+    watchSummary(morning, () => call("scout/morning").then(paint).catch(e => { error.hidden = false; error.textContent = e.message; }));
+    call("scout/morning").then(data => { paint(data); budget.value = String(data.budget ?? 10); }).catch(e => { morning.replaceChildren($("p", "scout-alert", e.message || "Scout summary could not be loaded.")); });
   }
   window.Scout = {show, launchSummary};
 })();

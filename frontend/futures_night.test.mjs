@@ -123,3 +123,30 @@ test("Scout renders overnight counts and decisions without a manual proposal for
   assert.match(contents(root), /Sources 17.*Tested 4.*Source unavailable.*Review changes/);
   assert.doesNotMatch(contents(root), /Write a proposal|object Object/);
 });
+
+test("the Scout button turns it on, then off, with the nightly limit", async () => {
+  const made = [];
+  const element = () => {
+    const node = {children: [], append(...kids) { this.children.push(...kids); }, replaceChildren(...kids) { this.children = kids; },
+      setAttribute() {}, removeAttribute() {}, addEventListener(type, run) { this[type] = run; }};
+    made.push(node);
+    return node;
+  };
+  const root = element(), window = {}, sent = [];
+  new Function("window", "document", "setInterval", scout)(window, {getElementById: () => root, createElement: element}, () => 1);
+  const summary = {enabled: false, budget: 7, blockers: [], decisions: [], promising: []};
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  window.Scout.show(async (path, body) => {
+    if (path === "scout/configure") { sent.push(body); return {...summary, ...body}; }
+    return path === "scout/morning" ? summary : {items: [], cards: []};
+  });
+  const power = made.find(node => node.children[0] === "Turn on Scout");
+  assert.equal(power.disabled, true);
+  await settle();
+  assert.equal(power.disabled, false);
+  power.click(); await settle();
+  assert.equal(power.children[0], "Turn off Scout");
+  power.click(); await settle();
+  assert.equal(power.children[0], "Turn on Scout");
+  assert.deepEqual(sent, [{enabled: true, budget: 7}, {enabled: false, budget: 7}]);
+});

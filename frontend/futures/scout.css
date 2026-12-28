@@ -14,8 +14,7 @@
 #scout .scout-field > input, #scout .scout-field > textarea, #scout .scout-field > select { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--scout-line); border-radius: 8px; background: var(--scout-raised); color: var(--scout-ink); font: inherit; }
 #scout textarea { resize: vertical; }
 #scout .scout-card-head, #scout .scout-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-#scout .scout-check { display: flex; align-items: center; gap: 9px; align-self: center; color: var(--scout-ink); }
-#scout .scout-check input { width: 17px; height: 17px; accent-color: var(--scout-accent); }
+#scout .scout-power { display: grid; justify-items: start; gap: 8px; margin-top: 14px; }
 #scout .scout-button { padding: 8px 12px; border: 1px solid var(--scout-line); border-radius: 8px; background: var(--scout-raised); color: var(--scout-ink); font: inherit; cursor: pointer; }
 #scout form > .scout-button { justify-self: start; }
 #scout .scout-button:hover:enabled { filter: brightness(1.15); }

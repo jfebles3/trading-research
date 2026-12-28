@@ -51,22 +51,22 @@ class ScoutSourceTests(TestCase):
         self.directory = temporary.name
 
     def test_discover_reads_multiple_public_sources_and_deduplicates(self):
-        rss = b'''<?xml version="1.0"?><rss><channel>
-          <item><title>Setup one</title><link>https://example.test/one</link><description>MNQ futures long close above 18000 on 5-minute bars.</description></item>
-          <item><title>Duplicate</title><link>https://example.test/one</link><description>Same</description></item>
-        </channel></rss>'''
-        api = json.dumps({"items": [{"full_name": "example/mnq", "html_url": "https://example.test/two",
-                                     "description": "No explicit trade rule."}]}).encode()
+        api = json.dumps({"items": [
+            {"full_name": "example/one", "html_url": "https://example.test/one",
+             "description": "MNQ futures long close above 18000 on 5-minute bars."},
+            {"full_name": "example/copy", "html_url": "https://example.test/one", "description": "Same"},
+            {"full_name": "example/mnq", "html_url": "https://example.test/two",
+             "description": "No explicit trade rule."}]}).encode()
         atom = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title>
           <link href="https://example.test/three"/><summary>No rule.</summary></entry></feed>'''
         hits = json.dumps({"items": [{"id": {"videoId": "aB3_-567890"}}, {"id": {"videoId": "bB3_-567890"}}]}).encode()
         videos = json.dumps({"items": [
             {"id": "aB3_-567890", "snippet": {"title": "Range video", "description": "Stop < 10 points,\ntarget 20 points."}},
             {"id": "bB3_-567890", "snippet": {"title": "Advert", "description": "Join my group."}}]}).encode()
-        with patch.object(scout_sources, "_get", side_effect=[rss, api, atom, hits, videos]) as get, \
+        with patch.object(scout_sources, "_get", side_effect=[api, atom, hits, videos]) as get, \
                 patch.object(scout_sources, "credential", return_value="secret-key"):
             found = scout_sources.discover(10)
-        self.assertEqual(get.call_count, 5)
+        self.assertEqual(get.call_count, 4)
         self.assertEqual([row["url"] for row in found], ["https://example.test/one", "https://example.test/two",
                                                          "https://example.test/three", "https://youtu.be/aB3_-567890"])
         self.assertIn("Stop < 10 points, target 20", found[3]["excerpt"])
@@ -89,7 +89,7 @@ class ScoutSourceTests(TestCase):
         with patch.object(scout_sources, "_get", side_effect=OSError("offline")) as get, \
                 patch.object(scout_sources, "credential", return_value=""):
             rows = scout_sources.discover(10)
-        self.assertEqual(get.call_count, 3)
+        self.assertEqual(get.call_count, 2)
         self.assertIn("YOUTUBE_API_KEY", rows[-1]["reason"])
         with self.assertRaises(ValueError):
             scout_sources._get("https://api.github.com/x", "secret-key")

@@ -24,7 +24,6 @@ from .connections import credential
 MAX_BYTES = 1_000_000
 TIMEOUT = 8
 SOURCES = (
-    ("reddit", "https://www.reddit.com/search.rss?q=MNQ%20futures%20strategy&sort=new", "rss"),
     ("github", "https://api.github.com/search/repositories?q=MNQ+trading+strategy&sort=updated&per_page=10", "github"),
     ("arxiv", "https://export.arxiv.org/api/query?search_query=all%3AMNQ+OR+all%3A%22Nasdaq+futures%22+OR+all%3A%22index+futures%22&sortBy=submittedDate&start=0&max_results=10", "rss"),
     ("youtube", "https://www.googleapis.com/youtube/v3/search", "youtube"),
