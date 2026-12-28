@@ -33,7 +33,7 @@
   const data = {};
   let screen = "", moving = 0, ready = false;
   const places = {};  // how far down each screen was, so coming back lands on the same spot
-  const title = name => ({playback: "Replay", practice: "Practice drill"}[name] ?? name[0].toUpperCase() + name.slice(1));
+  const title = name => ({ideas: "Past results", playback: "Replay", practice: "Practice drill"}[name] ?? name[0].toUpperCase() + name.slice(1));
 
   // Small helpers. Styles go through the style object because the page allows no inline styles.
   function el(tag, options = {}, ...kids) {
@@ -186,11 +186,12 @@
     if (done.length) stopped.push(["Failed the latest tests", done.filter(i => !i.passed).length]);
     const colors = Charts.steps(stopped.length), groups = [...stopped.map((s, i) => [...s, colors[i]]), ["Passed", passed, "var(--good)"], ...(waiting.length ? [["Waiting to be tested", waiting.length, "var(--ink)"]] : [])];
     const next = {
+      empty: ["Nothing is waiting to be tested.", "Review the last run", "#insights"],
       waiting: ["Read the test plan. Nothing runs until you approve it.", "Read the test plan", "#tests"],
       running: [`Tests are running: ${lab?.done} of ${lab?.total} ideas done.`, "Watch the tests", "#tests"],
       stopped: ["The tests stopped early. You can carry on where they left off.", "Go to the tests", "#tests"],
       finished: [passed ? "At least one idea passed. Read its report. A separate locked examination still requires approval." : "No idea qualified. See which checks failed.", "Review the run", "#insights"],
-    }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "See past ideas", "#ideas"];
+    }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "See past results", "#ideas"];
     return {passed, tried: stages[0][1] + done.length, groups, next};
   }
   function start(fresh) {
@@ -233,7 +234,9 @@
     if ($("plan").hidden) return;
     $("plan").replaceChildren(box);
     if (!lab?.ready) return box.replaceChildren(el("h2", {}, "No price history on this PC"), el("p", {}, "The tests need the saved Nasdaq history."));
-    if (lab.state === "waiting" || lab.state === "stopped") {
+    if (lab.state === "empty") {
+      box.replaceChildren(el("h2", {}, "No new ideas to test"), el("p", {}, `Every idea so far has been tested, and those are not run again. All ${count(lab.prior)} Nasdaq tries still count when judging luck.`));
+    } else if (lab.state === "waiting" || lab.state === "stopped") {
       pairs(facts, [["Ideas, all listed below", count(lab.total)], ["Most a trade may lose", usd(lab.risk / 100)],
         ["Tests, and an idea must pass all", String(lab.checks.length)], ["Tries counted, so luck has to be beaten", count(lab.prior + lab.total)]]);
       $("plan").append(facts);
@@ -1011,7 +1014,7 @@
     $("sy-results").hidden = s?.state !== "finished";
     $("sy-recover").checked = !!s?.recovery_enabled;
     $("sy-summary").textContent = !s?.ready ? "Queue unavailable." :
-      `Plan ${s.plan.slice(0, 8)} · ${s.state} · ${s.completed} of ${s.total} complete` +
+      s.state === "empty" ? "No tests are queued." : `Plan ${s.plan.slice(0, 8)} · ${s.state} · ${s.completed} of ${s.total} complete` +
       (s.state === "finished" ? ` · ${s.failed.length} failed · ${s.total - s.failed.length} passed` : "") +
       (s.worker_error ? " · " + s.worker_error : "");
   }
@@ -1034,8 +1037,8 @@
       [s.plugged, s.plugged === false ? "It is on battery" : s.plugged ? "It is plugged in" : "Power", s.plugged === false ? `${s.battery ?? "?"}% left. Plug it in, or it will die or sleep before morning.` : "Leave the charger in all night."],
       [s.sleep == null ? null : s.sleep === 0, s.sleep === 0 ? "It never sleeps by itself while plugged in" : s.sleep ? `It sleeps after ${Math.round(s.sleep / 60)} minutes` : "Sleep timer", s.sleep ? "Set Sleep to Never in Settings, System, Power." : "The screen can still turn off. That is fine."],
       [s.lid == null ? null : s.lid === 0, s.lid === 0 ? "Closing the lid is safe" : s.lid ? "Closing the lid puts it to sleep" : "Lid", s.lid ? "Leave the lid open tonight. You can change it in Control Panel, Power Options, Choose what closing the lid does." : "The PC stays awake with the lid shut."],
-      [running || lab?.state === "finished", {running: "Approved tests are running", finished: "The tests are finished", stopped: "The tests stopped early", waiting: "No tests are running"}[lab?.state] ?? "Price history is missing",
-        {running: `${lab?.done} of ${lab?.total} ideas done. Each one is saved as it finishes.`, finished: "There is nothing left to run overnight.", stopped: "Press Carry on in Tests. Finished ideas are kept.", waiting: "Nothing will happen overnight until you approve the plan in Tests."}[lab?.state] ?? "Tests cannot run without it."],
+      [running || ["finished", "empty"].includes(lab?.state), {running: "Approved tests are running", empty: "No tests are waiting", finished: "The tests are finished", stopped: "The tests stopped early", waiting: "No tests are running"}[lab?.state] ?? "Price history is missing",
+        {running: `${lab?.done} of ${lab?.total} ideas done. Each one is saved as it finishes.`, finished: "There is nothing left to run overnight.", empty: "There is nothing to run overnight.", stopped: "Press Carry on in Tests. Finished ideas are kept.", waiting: "Nothing will happen overnight until you approve the plan in Tests."}[lab?.state] ?? "Tests cannot run without it."],
     ];
     const bad = list.filter(i => i[0] === false).length;
     $("sy-line").textContent = running ? "Tests are running" : "Nothing is running right now";
@@ -1074,7 +1077,7 @@
       return;
     }
     status.textContent = "Plan " + lab.id.slice(0, 8) + " · Development history only. These diagnostics do not change the grades." +
-      (older() ? " This is the last finished run. The rules or costs changed after it, so the plan in Tests has no results yet." : "");
+      (older() ? " This is the last finished run. " + (data.lab.state === "empty" ? "No new test is planned." : "The rules or costs changed after it, so the plan in Tests has no results yet.") : "");
     const ideas = lab.ideas;
     pairs($("in-counts"), [["Tested", count(ideas.length)], ["Positive net", count(ideas.filter(i => i.net > 0).length)],
       ["Positive at higher costs", count(ideas.filter(i => i.checks[2]).length)], ["Passed all checks", count(ideas.filter(i => i.passed).length)]]);

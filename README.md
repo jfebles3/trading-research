@@ -22,7 +22,7 @@ Install Python 3.11 or later on Windows and double-click [start.bat](start.bat).
 python -m trading_research.futures.server 8597
 ```
 
-The Practice drill replays past Nasdaq days with pretend money to check stops, sizes and account rules. It needs the price history below. Ideas lists everything the big search tried, and Tests and Report show the newer test plan.
+The Practice drill replays past Nasdaq days with pretend money to check stops, sizes and account rules. It needs the price history below. **Past results**, linked from Overview and Tests, lists everything the big search tried. Tests and Report show the newer run.
 
 Tests you approve keep running after you close the window, as long as the PC stays awake. The System screen shows whether it will.
  The searches need price history from [Databento](https://databento.com), which is paid and not included here.
@@ -38,13 +38,13 @@ Install [requirements-futures.txt](requirements-futures.txt) and put `DATABENTO_
 | `history-download MNQ --max-usd 11 --confirm-billable` | Buys it, up to the limit you set. Adding `--retry-pending` after an interruption may charge that year twice |
 | `history-study MNQ --confirm-development` | Tests the starting rules and saves one report |
 
-Open **Ideas** to inspect saved Big Search results. The desktop no longer starts the old search or its automation. Previous attempts and one-time checks remain recorded.
+Open **Past results** from Overview or Tests to inspect saved Big Search results. The desktop no longer starts the old search or its automation. Previous attempts and one-time checks remain recorded.
 
 The daily idea search is optional. `python -m trading_research.futures.loop` asks Claude for up to three ideas per market through a signed-in Claude Code subscription, and [schedule-futures.ps1](schedule-futures.ps1) runs it on weekdays at 18:00. It pauses once a big search has started, after 100 new ideas per market, or when an idea passes.
 
 ## New setups
 
-The **Tests** screen lists 13 setups at two targets each and three previous Big Search finalists. Approval covers the exact plan and code. A development pass requires all ten checks. A separately approved final examination must pass before real-time paper validation.
+The **Tests** screen shows the last run: 13 setups at two targets each and three previous Big Search finalists. None passed, so they are retired and the next plan is empty until new ideas are added. Approval covers the exact plan and code. A development pass requires all ten checks. A separately approved final examination must pass before real-time paper validation.
 
 **Insights** summarizes completed tests, failed checks and historical trade probabilities. **Replay** shows the underlying historical NQ bars with simulated MNQ fills. The practice drill uses the same already tested history, so its results are never evidence.
 

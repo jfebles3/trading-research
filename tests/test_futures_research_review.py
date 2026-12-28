@@ -22,7 +22,7 @@ class ReviewTests(TestCase):
             with self.assertRaisesRegex(ValueError, "changed"):
                 review.freeze(proposal["id"], d)
             self.assertEqual(review.frozen(d)["items"][0]["protocol"], proposal["protocol"])
-            self.assertEqual(lab.status(d)["state"], "waiting")
+            self.assertEqual(lab.status(d)["state"], "empty")
 
     def test_immediate_close_stress_does_not_double_charge_a_settled_stop(self):
         day, _, _, _, _, result = fixture()

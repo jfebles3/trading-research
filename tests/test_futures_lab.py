@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_futures_setups import context, session
-from trading_research.futures import history, lab, setups
+from trading_research.futures import history, lab, overnight, setups
 from trading_research.futures.replay import Bar
 from trading_research.futures.risk import run_session
 
@@ -33,7 +33,8 @@ class LabTest(unittest.TestCase):
     def setUpClass(cls):
         cls.days, cls.contexts = market()
 
-    def test_every_setup_is_listed_twice_plus_the_finalists(self):
+    def test_every_setup_is_known_twice_plus_the_finalists_and_all_are_retired(self):
+        self.assertEqual(lab.listed(), [])
         listed = lab.entries()
         self.assertEqual(len(listed), 2 * len(setups.SETUPS) + 3)
         self.assertEqual(len({e["key"] for e in listed}), len(listed))
@@ -114,6 +115,9 @@ class ApprovalTest(unittest.TestCase):
         prints = patch.object(history, "fingerprint", return_value="made up")
         prints.start()
         self.addCleanup(prints.stop)
+        ideas = patch.object(lab, "listed", lab.entries)
+        ideas.start()
+        self.addCleanup(ideas.stop)
         self.started = []
 
     def test_nothing_starts_without_the_exact_plan(self):
@@ -127,6 +131,16 @@ class ApprovalTest(unittest.TestCase):
         lab.approve(shown["id"], self.folder, self.started.append)
         self.assertEqual(self.started, [shown["id"]])
         self.assertEqual(lab.stop(self.folder)["state"], "stopped")
+
+    def test_an_empty_plan_cannot_be_approved(self):
+        with patch.object(lab, "listed", list):
+            shown = lab.status(self.folder)
+            self.assertEqual((shown["state"], shown["total"]), ("empty", 0))
+            for approve in (lab.approve, overnight.authorize):
+                with self.assertRaisesRegex(ValueError, "no ideas"):
+                    approve(shown["id"], self.folder, self.started.append)
+        self.assertEqual(self.started, [])
+        self.assertFalse((self.folder / "lab.sqlite3").exists())
 
     def test_a_changed_plan_needs_a_new_approval(self):
         first = lab.status(self.folder)["id"]

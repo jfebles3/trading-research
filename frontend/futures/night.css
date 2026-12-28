@@ -200,6 +200,7 @@ dialog .controls { justify-content: flex-end; }
 .meter { height: 8px; border-radius: 4px; background: #ffffff12; overflow: hidden; margin: 14px 0; }
 .meter i { display: block; height: 100%; width: var(--v); border-radius: 4px; background: var(--fill); transition: width .6s; }
 #plan p { margin-top: 8px; max-width: 85ch; }
+#lab-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 #plan .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 18px; }
 #lab-list h2 { margin: 34px 0 12px; font-size: 20px; }
 .fam { border-radius: 14px; background: var(--panel); overflow: hidden; border: 1px solid var(--line); }

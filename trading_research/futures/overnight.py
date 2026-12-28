@@ -116,9 +116,11 @@ def startup(directory=history.DIRECTORY, spawn=lab._spawn) -> dict:
 
 def authorize(run: str, directory=history.DIRECTORY, spawn=lab._spawn) -> dict:
     """Approve and launch only a new exact current plan; never reuse approvals."""
-    current, text, _ = lab.plan(directory)
+    current, text, listed = lab.plan(directory)
     if run != current:
         raise ValueError("The plan has changed. Reload and review the exact plan.")
+    if not listed:
+        raise ValueError("The plan has no ideas to test.")
     moment = time.time()
     with closing(lab._connect(directory)) as db:
         db.execute("BEGIN IMMEDIATE")

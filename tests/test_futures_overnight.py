@@ -19,6 +19,9 @@ class OvernightTest(unittest.TestCase):
         finger = patch.object(history, "fingerprint", return_value="synthetic")
         finger.start()
         self.addCleanup(finger.stop)
+        ideas = patch.object(lab, "listed", lab.entries)
+        ideas.start()
+        self.addCleanup(ideas.stop)
         self.started = []
         self.run = lab.status(self.folder)["id"]
 

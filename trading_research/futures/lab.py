@@ -59,7 +59,7 @@ BEGIN SELECT RAISE(ABORT,'immutable plan'); END;
 
 
 def entries():
-    """Every idea in the plan. All of them count toward the luck test, whatever happens."""
+    """Every idea the lab has code for. Saved runs, replays and reviews look their ideas up here."""
     out = [dict(key=f"{key}-{reward:g}", setup=key, reward=reward, family=family, name=name, rule=rule)
            for key, (family, name, rule, _, rewards) in setups.SETUPS.items() for reward in rewards]
     known = {ideas.label(i): i for i in sweep.catalogue()}
@@ -67,6 +67,14 @@ def entries():
                  name=f"Big Search finalist {n}", rule=sweep.describe(known[label]))
             for n, label in enumerate(FINALISTS, 1)]
     return out
+
+
+def listed():
+    """The ideas in the next plan. All of them count toward the luck test, whatever happens.
+
+    Empty since 2026-12-28. The 29 above were tested, none passed, and the owner retired them.
+    """
+    return []
 
 
 def _prior(directory, current):
@@ -89,11 +97,11 @@ def plan(directory=history.DIRECTORY):
     here = Path(__file__).parent
     code = {n: hashlib.sha256((here / f"{n}.py").read_bytes()).hexdigest()
             for n in ("lab", "setups", "prop", "risk", "validation", "ideas", "history", "replay", "contracts", "study")}
-    listed = entries()
-    current = json.loads(study.encode(dict(ideas=listed, code=code, firm=prop.FIRM, archive=history.fingerprint("MNQ", directory),
+    chosen = listed()
+    current = json.loads(study.encode(dict(ideas=chosen, code=code, firm=prop.FIRM, archive=history.fingerprint("MNQ", directory),
                                            risk=RISK, costs=COSTS, limit=LIMIT, checks=CHECKS)))
     text = study.encode(current | dict(prior=_prior(directory, current)))
-    return study.digest(text), text, listed
+    return study.digest(text), text, chosen
 
 
 # Trading one idea
@@ -353,12 +361,12 @@ def work(run, directory=history.DIRECTORY):
                 return
         error, pool = None, None
         try:
-            now, _, listed = plan(directory)
+            now, _, chosen = plan(directory)
             if now != run:
                 raise ValueError("The plan changed after it was approved.")
             have = {k for (k,) in db.execute("SELECT key FROM results WHERE plan=?", (run,))}
             pool = ProcessPoolExecutor(max(1, min(8, (os.cpu_count() or 2) // 2)))
-            jobs = {pool.submit(_job, (e, directory)): e["key"] for e in listed if e["key"] not in have}
+            jobs = {pool.submit(_job, (e, directory)): e["key"] for e in chosen if e["key"] not in have}
             while jobs:
                 with db:
                     if not db.execute("UPDATE plans SET heartbeat=? WHERE id=? AND pid=? AND stop=0", (time.time(), run, me)).rowcount:
@@ -392,9 +400,11 @@ def _spawn(run):
 
 def approve(run, directory=history.DIRECTORY, spawn=_spawn):
     """The owner's go-ahead for one exact plan. The app sends back the fingerprint it showed."""
-    now, text, _ = plan(directory)
+    now, text, chosen = plan(directory)
     if run != now:
         raise ValueError("The plan has changed. Reload the page and read it again.")
+    if not chosen:
+        raise ValueError("The plan has no ideas to test.")
     moment = time.time()
     with closing(_connect(directory)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -416,38 +426,38 @@ def stop(directory=history.DIRECTORY):
 def status(directory=history.DIRECTORY):
     """The plan and whatever has finished. Read only."""
     try:
-        run, text, listed = plan(directory)
+        run, text, chosen = plan(directory)
     except (ValueError, OSError, sqlite3.Error):
         return dict(ready=False, state="no data", ideas=[], routing=False)
     row = _read(directory, "SELECT approved,heartbeat,stop,error FROM plans WHERE id=?", (run,))
     reports = {k: json.loads(r) for k, r in _read(directory, "SELECT key,report FROM results WHERE plan=?", (run,))}
     prior = json.loads(text)["prior"]
-    finished = len(reports) == len(listed)
-    state = "waiting" if not row else "finished" if finished else "running" if row[0][1] > time.time() - STALE else "stopped"
+    finished = len(reports) == len(chosen)
+    state = "empty" if not chosen else "waiting" if not row else "finished" if finished else "running" if row[0][1] > time.time() - STALE else "stopped"
     out = []
-    for e in listed:
+    for e in chosen:
         item = {k: e[k] for k in ("key", "family", "name", "rule", "reward")}
         r = reports.get(e["key"])
         if r:
             item |= dict(net=r["net"], trades=r["trades"], wins=r["wins"])
             if finished:
-                checks = judge(r, prior + len(listed))
+                checks = judge(r, prior + len(chosen))
                 item |= dict(checks=[c["passed"] for c in checks], passed=all(c["passed"] for c in checks))
         out.append(item)
-    return dict(ready=True, id=run, state=state, error=row[0][3] if row else None, done=len(reports), total=len(listed), prior=prior,
+    return dict(ready=True, id=run, state=state, error=row[0][3] if row else None, done=len(reports), total=len(chosen), prior=prior,
                 risk=RISK, limit=LIMIT, checks=CHECKS, ideas=out, routing=False)
 
 
 def report(key, directory=history.DIRECTORY):
     """One finished idea with everything its page draws."""
-    run, text, listed = plan(directory)
+    run, text, chosen = plan(directory)
     rows = {k: json.loads(r) for k, r in _read(directory, "SELECT key,report FROM results WHERE plan=?", (run,))}
-    entry = next((e for e in listed if e["key"] == key), None)
-    if entry is None or key not in rows or len(rows) < len(listed):
+    entry = next((e for e in chosen if e["key"] == key), None)
+    if entry is None or key not in rows or len(rows) < len(chosen):
         raise ValueError("That idea has no finished report yet")
     scores = [r["sharpe"] for r in rows.values()]
     row = rows[key]
-    attempted, known = json.loads(text)["prior"] + len(listed), [s for s in scores if s is not None]
+    attempted, known = json.loads(text)["prior"] + len(chosen), [s for s in scores if s is not None]
     row["checks"] = judge(row, attempted)
     row["luck"] = luck(_noise(len(row["nets"])), attempted)
     del row["nets"]

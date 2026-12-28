@@ -21,7 +21,6 @@
     <h2 id="nav-research">Research</h2>
     <div role="group" aria-labelledby="nav-research">
       <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg>Overview</a>
-      <a href="#ideas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Ideas</a>
       <a href="#tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/></svg>Tests</a>
       <a href="#review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Review</a>
       <a href="#report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h7"/></svg>Report</a>
@@ -56,11 +55,11 @@
 <section id="overview" hidden>
   <h1 class="title">Overview</h1><p class="lead" id="ov-line"></p>
   <div id="ov-close"><header class="sect"><h2>Closest ideas</h2><a href="#tests">See all</a></header><div class="sheet three" id="ov-best"></div></div>
-  <article class="sheet"><div class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="250" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div></article>
+  <article class="sheet"><div class="cell"><header><h2>Every idea tested, one square each</h2><a href="#ideas">Past results</a></header><canvas id="race" data-h="250" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div></article>
 </section>
 
 <section id="ideas" hidden>
-  <h1 class="title">Ideas</h1>
+  <h1 class="title">Past results</h1>
   <div class="hero"><b id="id-passed"></b><p><span id="id-line"></span><small>Real results from the finished Big Search. Kept so the same idea is never tried twice.</small></p><div class="pills end" id="market" role="group" aria-label="Market"></div></div>
   <div class="sheet wide">
     <article class="cell"><h2>All of them as a landscape</h2><p class="dim">Height is profit. Bright peaks made money. Dark ground lost money. The flat plane is $0. Drag to turn it.</p>
@@ -78,7 +77,8 @@
   <h1 class="title">Tests</h1>
   <div class="hero"><b id="lab-count"></b><p><span id="lab-line"></span><small id="lab-sub"></small></p>
     <div class="pills end" id="lab-filter" role="group" aria-label="Show"><button type="button" data-show="all">All</button><button type="button" data-show="passed">Passed</button><button type="button" data-show="failed">Failed</button></div></div>
-  <a class="button" id="lab-insights" href="#insights" hidden>See the run summary and trade probabilities</a>
+  <div id="lab-links"><a class="button" id="lab-insights" href="#insights" hidden>See the run summary and trade probabilities</a>
+    <a class="button" href="#ideas">Past results</a></div>
   <article class="sheet" id="plan"></article>
   <div id="lab-list"></div>
 </section>
