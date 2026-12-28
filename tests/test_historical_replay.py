@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+import json
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -40,6 +41,20 @@ class HistoricalReplayTests(unittest.TestCase):
         self.assertEqual((out["bars"][3]["index"], out["bars"][3]["at"]), (3, day.bars[3].at.isoformat()))
         self.assertEqual(out["indicators"][0]["label"], "Test level")
         self.assertEqual((out["tick_size"], out["routing"]), (0.25, False))
+
+    def test_an_older_run_replays_at_the_costs_it_was_graded_on(self):
+        day, context, found, entry, report, result = fixture()
+        costs = dict(historical_replay.lab.COSTS, fee_cents=100)
+        with (patch.object(historical_replay.archive_reports, "last", return_value={"id": "old"}),
+              patch.object(historical_replay.archive_reports, "report", return_value=report),
+              patch.object(historical_replay.lab, "_read", return_value=[(json.dumps({"costs": costs}),)]),
+              patch.object(historical_replay.lab, "entries", return_value=[entry]),
+              patch.object(historical_replay.setups, "market", return_value=([day], [context])),
+              patch.object(historical_replay.lab, "_find", return_value=found),
+              patch.object(historical_replay.lab, "_run", return_value=result) as run):
+            out = historical_replay.replay("test", 0, "synthetic")
+        self.assertEqual(run.call_args.args[3], costs)
+        self.assertEqual(out["evidence_source"], "reconstructed_and_verified")
 
     def test_uses_saved_log_if_detector_or_trade_cannot_be_verified(self):
         day, context, _, entry, report, result = fixture()

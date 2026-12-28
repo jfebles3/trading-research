@@ -169,12 +169,16 @@
 
   // Overview
 
+  // The run whose results the screens show: the current plan's, or the last finished one while a changed plan has none.
+  const ended = () => data.lab?.state === "finished" ? data.lab : data.lab?.last ?? null;
+  const older = () => ended() && ended() !== data.lab;
+
   // How far every idea got, and the one thing to do next. Start and Overview both show these.
   function summary() {
     const {search, lab} = data;
     const markets = search?.ready ? Object.values(search.markets) : [];
     const sum = pick => markets.reduce((n, m) => n + pick(m), 0);
-    const done = lab?.state === "finished" ? lab.ideas : [], waiting = done.length ? [] : lab?.ideas ?? [];
+    const done = ended()?.ideas ?? [], waiting = done.length ? [] : lab?.ideas ?? [];
     const passed = sum(m => m.passed) + done.filter(i => i.passed).length;
     const stages = [["Tested", sum(m => m.nets.filter(v => v != null).length)], ["Made money", sum(m => m.won)], ["Higher costs", sum(m => m.solid)],
       ["Best few", sum(m => m.finalists.length)], ["Final check", sum(m => m.passed)]];
@@ -201,11 +205,11 @@
   const score = i => i.checks.filter(Boolean).length;
   const closest = ideas => ideas.filter(i => i.net > 0).sort((a, b) => score(b) - score(a));
   function overview(fresh) {
-    const {passed, tried, groups} = summary(), lab = data.lab;
+    const {passed, tried, groups} = summary(), run = ended();
     $("ov-line").textContent = tried ? `${count(passed)} of ${count(tried)} ideas have passed every test` : "No ideas tested yet";
     $("ov-counts").replaceChildren(...groups.map(([label, n, color]) => el("li", {}, el("i", {vars: {"--c": color}}), bold(count(n)), el("span", {}, label))));
     if (tried) paint($("race"), Charts.squares(groups.map(g => g[1]), groups.findIndex(g => g[0] === "Passed")), fresh ? 2600 : 0);
-    const best = lab?.state === "finished" ? closest(lab.ideas).slice(0, 3) : [];
+    const best = run ? closest(run.ideas).slice(0, 3) : [];
     $("ov-close").hidden = !best.length;
     if (!best.length || !fresh) return;
     const minis = best.map(() => el("canvas", {"data-h": 64, "aria-hidden": "true"}));
@@ -213,7 +217,8 @@
       el("span", {}, i.name), el("b", {class: "big"}, money(i.net / 100)), minis[n],
       el("span", {class: "seg ten", vars: {"--v": score(i) / i.checks.length * 100 + "%"}}, el("i")), el("small", {}, `Passed ${score(i)} of ${i.checks.length} tests. ${i.rule}`))));
     best.forEach(async (i, n) => {
-      const r = reports["/" + i.key] ??= await call("lab/report", {key: i.key}).catch(() => undefined);
+      const old = older() ? run.id : "";
+      const r = reports[old + "/" + i.key] ??= await (old ? call("archive/report", {run: old, key: i.key}) : call("lab/report", {key: i.key})).catch(() => undefined);
       if (r) paint(minis[n], Charts.curve(r.curve, {plain: true}), 900);
     });
   }
@@ -279,9 +284,11 @@
   }
 
   function tests() {
-    const lab = data.lab, finished = lab?.state === "finished", groups = {};
+    // An older run only stands in for a plan with the same ideas, so a new idea is never hidden before approval.
+    const now = data.lab, same = older() && now.state !== "running" && now.ideas.every(i => ended().ideas.some(o => o.key === i.key));
+    const lab = same ? ended() : now, finished = lab?.state === "finished", groups = {};
     tally($("lab-count"), finished ? lab.ideas.filter(i => i.passed).length : lab?.total ?? 0);
-    $("lab-line").textContent = finished ? `of ${lab.total} new ideas passed` : "new ideas, ready to test";
+    $("lab-line").textContent = finished ? `of ${lab.total} ${same ? "ideas passed in the last run" : "new ideas passed"}` : "new ideas, ready to test";
     const good = finished ? lab.ideas.filter(i => i.passed).length : 0;
     $("lab-sub").textContent = finished ? `${good ? `${good} passed all ${lab.checks.length} tests. Final validation still requires separate approval.` : `None passed all ${lab.checks.length} tests.`} Solid green boxes passed, hollow red ones failed. Click a try to see why.` : "Every idea counts against us, so trying more makes passing harder.";
     $("lab-filter").hidden = $("lab-insights").hidden = !finished;
@@ -457,7 +464,7 @@
     if (!$("rv-manual").hidden && card) drawCard(0);
     const result = await attempt(() => call("review/auto"));
     if (request !== reviewRequest) return;
-    if (!result || result.state !== "finished" || result.run !== data.lab?.id) {
+    if (!result || result.state !== "finished" || result.run !== ended()?.id) {
       status.textContent = !result ? "Review unavailable" : result.state === "finished"
         ? "Research run changed. Reload to review." : "Waiting for a completed research run";
       return;
@@ -547,9 +554,9 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const reports = {};
   let picked = "weekly";
-  let archiveRun = "", archiveList = [], reportRequest = 0;
+  let archiveRun, archiveList = [], reportRequest = 0;
   const openReport = key => {
-    archiveRun = "";
+    archiveRun = older() ? ended().id : "";
     picked = key;
     places.report = 0;
     $("rp-back").textContent = "Back to " + title(screen);
@@ -671,6 +678,7 @@
     const inventory = await attempt(() => call("archive/list"));
     if (request !== reportRequest || screen !== "report") return;
     archiveList = inventory?.runs ?? [];
+    archiveRun ??= older() ? ended().id : "";
     const run = archiveList.find(r => r.run_id === archiveRun && r.available);
     $("rp-run").replaceChildren(el("option", {value: ""}, "Current reports"), ...archiveList.map(r =>
       el("option", {value: r.run_id, ...(!r.available ? {disabled: ""} : {})},
@@ -679,7 +687,7 @@
     $("rp-source").textContent = run ? "Archived grades · Engine " + (run.engine.lab?.slice(0, 8) ?? "unknown") + " · Read only" : "";
     const pick = $("rp-pick"), done = run ? run.grades : data.lab?.state === "finished" ? data.lab.ideas : [];
     pick.replaceChildren(...(run ? [] : [el("option", {value: "weekly"}, "Best weekly idea")]), ...done.map(i => el("option", {value: i.key}, `${i.name}, ${i.reward}x`)));
-    if (!done.some(i => i.key === picked)) picked = run ? done[0].key : "weekly";
+    if (!done.some(i => i.key === picked)) picked = run ? (closest(done)[0] ?? done[0]).key : "weekly";
     pick.value = picked;
     $("rp-links").hidden = true;
     const wanted = picked, cacheKey = archiveRun + "/" + picked, fresh = !reports[cacheKey];
@@ -700,7 +708,7 @@
     $("rp-line").textContent = !failed.length ? `It passed all ${r.checks.length} tests. Final validation and real-time paper trading are still required.` : `It failed ${failed.length} of ${r.checks.length} tests. It needs all of them.`;
     $("rp-rule").textContent = r.name;
     $("rp-strip").replaceChildren(...[...failed, ...r.checks.filter(c => c.passed)].map(c => el("li", c.passed ? {} : {class: "no"}, el("span", {class: c.passed ? "good" : "bad"}, c.passed ? "Pass" : "Fail"), el("div", {}, el("b", {}, c.name), el("small", {}, c.detail)))));
-    $("rp-links").hidden = wanted === "weekly" || !!run;
+    $("rp-links").hidden = wanted === "weekly" || !!run && run.run_id !== ended()?.id;
     $("rp-replay").disabled = !r.trades;
     boxes(r);
     story(r);
@@ -963,8 +971,8 @@
     sortable($("tr-blocked"), d.blocked.length ? ["When", "Bot", "Why"] : [], d.blocked.map(b => row([[`Day ${b.day}, ${clock(b.minute)}`, "", b.day * 1000 + b.minute], botName(b.bot), b.reason])));
   }
   function bots() {
-    const d = data.desk, lab = data.lab;
-    if (!changed("bots", [d.bots, lab?.state])) return;
+    const d = data.desk, lab = ended();
+    if (!changed("bots", [d.bots, lab?.id])) return;
     $("bt-line").textContent = `${d.bots.filter(b => b.on).length} of ${d.bots.length} are on. Switching one only affects this drill.`;
     sortable($("bt-list"), ["On", "Bot", ["Tests passed", "n"]], [...d.bots].sort((a, b) => b.on - a.on).map(b => {
       const flip = el("button", {type: "button", class: "switch", role: "switch", "aria-checked": String(b.on), "aria-label": b.name, id: "bot-" + b.key, on: {click: async () => {
@@ -1051,10 +1059,10 @@
   $("in-report").onclick = () => openReport(insightKey);
 
   async function insights() {
-    const lab = data.lab, status = $("in-status");
+    const lab = ended(), status = $("in-status");
     $("in-body").hidden = true;
-    if (lab?.state !== "finished") {
-      status.textContent = lab ? "Insights appear when the current test plan finishes." : "Test status unavailable. Reopen the app to retry.";
+    if (!lab) {
+      status.textContent = data.lab ? "Insights appear when the current test plan finishes." : "Test status unavailable. Reopen the app to retry.";
       return;
     }
     status.textContent = "Reading completed tests…";
@@ -1065,7 +1073,8 @@
       status.textContent = "Could not match the saved reports to this plan. Reopen the app to refresh.";
       return;
     }
-    status.textContent = "Plan " + lab.id.slice(0, 8) + " · Development history only. These diagnostics do not change the grades.";
+    status.textContent = "Plan " + lab.id.slice(0, 8) + " · Development history only. These diagnostics do not change the grades." +
+      (older() ? " This is the last finished run. The rules or costs changed after it, so the plan in Tests has no results yet." : "");
     const ideas = lab.ideas;
     pairs($("in-counts"), [["Tested", count(ideas.length)], ["Positive net", count(ideas.filter(i => i.net > 0).length)],
       ["Positive at higher costs", count(ideas.filter(i => i.checks[2]).length)], ["Passed all checks", count(ideas.filter(i => i.passed).length)]]);
@@ -1151,7 +1160,7 @@
     start: () => { start(true); Scout.launchSummary(call); }, overview: () => overview(true), ideas: () => ideas(true), tests, report, system, practice: () => practice(true),
     insights,
     playback: () => {
-      Historical.show(data.lab, call, replayKey, replayIndex);
+      Historical.show(ended(), call, replayKey, replayIndex);
       replayKey = replayIndex = undefined;
     },
     review: autoReview,

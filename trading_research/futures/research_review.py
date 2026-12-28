@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 from statistics import stdev
 
-from . import history, lab, prop, scout, study
+from . import archive_reports, history, lab, prop, scout, study
 
 
 def _spread(rows):
@@ -19,9 +19,9 @@ def _spread(rows):
 def audit(directory=history.DIRECTORY):
     """Compare separate samples. The two windows are not interchangeable."""
     current = lab.status(directory)
-    latest = []
-    if current.get("state") == "finished":
-        latest = lab._read(directory, "SELECT report FROM results WHERE plan=?", (current["id"],))
+    shown, latest = archive_reports.last(directory, current) or current, []
+    if shown.get("state") == "finished":
+        latest = lab._read(directory, "SELECT report FROM results WHERE plan=?", (shown["id"],))
     earlier = study._read(directory, "SELECT result FROM sweep_ideas WHERE root=?", ("MNQ",))
     return dict(routing=False, lab=_spread(latest), sweep=_spread(earlier),
                 prior=current.get("prior"), fee_cents=lab.COSTS["fee_cents"],

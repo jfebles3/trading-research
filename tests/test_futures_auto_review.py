@@ -15,6 +15,7 @@ class AutoReviewTests(unittest.TestCase):
 
     def test_unfinished_run_does_not_read_market(self):
         with (patch.object(review.lab, "status", return_value={"state": "running"}),
+              patch.object(review.archive_reports, "last", return_value=None),
               patch.object(review.evidence, "_market") as market):
             self.assertEqual(review.summary(), {"state": "running", "routing": False})
             market.assert_not_called()

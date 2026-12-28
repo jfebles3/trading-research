@@ -48,7 +48,7 @@ The **Tests** screen lists 13 setups at two targets each and three previous Big 
 
 **Insights** summarizes completed tests, failed checks and historical trade probabilities. **Replay** shows the underlying historical NQ bars with simulated MNQ fills. The practice drill uses the same already tested history, so its results are never evidence.
 
-**Report → Research run** opens a saved snapshot with its original checks and engine fingerprint. The app captures a completed plan when it reads its finished status. Open the app after an unattended run and before changing the grading code. Older runs without a snapshot show unavailable grades. Historical replay requires the current matching plan.
+**Report → Research run** opens a saved snapshot with its original checks and engine fingerprint. The app captures a completed plan when it reads its finished status. Open the app after an unattended run and before changing the grading code. Older runs without a snapshot show unavailable grades. While a changed plan has no results, Insights, Review, Replay and Tests show the last finished run at the costs it was graded on.
 
 ### Scout overnight research
 

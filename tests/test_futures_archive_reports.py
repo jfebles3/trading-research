@@ -33,6 +33,8 @@ class FuturesArchiveReportsTests(unittest.TestCase):
             self.assertEqual(listing[0]["grades"][1]["passed"], False)
             self.assertEqual(saved["checks"][0]["passed"], False)
             self.assertFalse(saved["routing"])
+            self.assertEqual(archive_reports.last(temp, {"state": "waiting"})["ideas"], status["ideas"])
+            self.assertIsNone(archive_reports.last(temp, {"state": "finished"}))
 
             with self.assertRaises(sqlite3.IntegrityError), closing(sqlite3.connect(Path(temp) / archive_reports.DB)) as db:
                 db.execute("UPDATE reports SET report=? WHERE run_id=? AND key=?",

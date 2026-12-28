@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
+import json
 from math import ceil
 
-from . import history, lab, prop, research_review, setups
+from . import archive_reports, history, lab, prop, research_review, setups
 from .contracts import contract
 
 
@@ -43,7 +44,16 @@ def replay(key, index, directory=history.DIRECTORY) -> dict:
     if isinstance(index, bool) or not isinstance(index, int) or index < 0:
         raise ValueError("index must be a zero-based non-negative integer")
 
-    report = lab.report(key, directory)
+    # While the current plan has no results, replay the last finished run at the costs it was graded on.
+    last, costs = archive_reports.last(directory), lab.COSTS
+    if last:
+        report = archive_reports.report(last["id"], key, directory)
+        plan = lab._read(directory, "SELECT plan FROM plans WHERE id=?", (last["id"],))
+        if not plan:
+            raise ValueError("the saved run has no recorded costs")
+        costs = json.loads(plan[0][0])["costs"]
+    else:
+        report = lab.report(key, directory)
     rows = report.get("log")
     if not isinstance(rows, list) or index >= len(rows):
         raise ValueError("trade index is outside the saved log")
@@ -71,13 +81,13 @@ def replay(key, index, directory=history.DIRECTORY) -> dict:
 
     reconstructed = None
     if found is not None and found.at + 1 == signal_bar and found.side == side:
-        result = lab._run(day.bars, found, entry["reward"])
+        result = lab._run(day.bars, found, entry["reward"], costs)
         fills = result["fills"]
         if fills and (abs(fills[0]["quantity"]) == quantity and result["net_cents"] == net_cents
                       and result["reason"] == reason):
             instrument = contract(day.bars[0].symbol)
-            one_side_cost = lab.COSTS["slippage_ticks"] + (lab.COSTS["spread_ticks"] + 1) // 2
-            friction = 2 * (one_side_cost * instrument.tick_cents + lab.COSTS["fee_cents"])
+            one_side_cost = costs["slippage_ticks"] + (costs["spread_ticks"] + 1) // 2
+            friction = 2 * (one_side_cost * instrument.tick_cents + costs["fee_cents"])
             unit_risk = found.stop_ticks * instrument.tick_cents + friction
             reward_ticks = ceil((unit_risk * entry["reward"] + friction) / instrument.tick_cents)
             entry_bar = day.bars[found.at + 1]
@@ -85,7 +95,7 @@ def replay(key, index, directory=history.DIRECTORY) -> dict:
             target_level = entry_bar.open_ticks + side * reward_ticks
             reconstructed = dict(
                 marked_low_cents=prop.from_result(result, day.bars).low,
-                liquidation_low_cents=research_review.liquidation_stress(result, day.bars, lab.COSTS).low,
+                liquidation_low_cents=research_review.liquidation_stress(result, day.bars, costs).low,
                 date=day_text, side=side, direction="long" if side > 0 else "short",
                 signal_bar=signal_bar, signal_at=day.bars[found.at].at.isoformat(), quantity=quantity,
                 net_cents=net_cents, reason=reason,

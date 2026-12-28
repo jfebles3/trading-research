@@ -98,11 +98,11 @@ def plan(directory=history.DIRECTORY):
 
 # Trading one idea
 
-def _run(bars, setup, reward):
+def _run(bars, setup, reward, costs=COSTS):
     bars = bars[setup.at:]  # the replay checks every bar it is given, so skip the ones before the signal
     targets = [setup.side] + [0] * (len(bars) - 1)
     return run_session(bars, targets, stop_ticks=setup.stop_ticks, reward_r=reward, risk_cents=RISK, capital_cents=CAPITAL,
-                       max_contracts=MOST, max_hold=len(bars), **COSTS)
+                       max_contracts=MOST, max_hold=len(bars), **costs)
 
 
 def _find(entry, day, context, nudge, model=None):

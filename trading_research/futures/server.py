@@ -28,6 +28,10 @@ def _scout_change(action, value):
     return scout.status()
 
 
+def _with_last(current):
+    return current | dict(last=archive_reports.last(current=current))
+
+
 def _lab_status():
     current = archive_reports.preserve(lab.status())
     if current.get("state") == "finished":
@@ -35,13 +39,13 @@ def _lab_status():
             mnq_library.sync()
         except (OSError, ValueError, sqlite3.Error) as exc:
             print("MNQ library sync skipped:", exc, file=sys.stderr)
-    return current
+    return _with_last(current)
 
 
 # Routes that take input: the exact fields each one accepts, then what it calls.
 INPUTS = {
-    "/api/lab/approve": ({"plan": str}, lambda run: overnight.authorize(run, spawn=notify.spawn)),
-    "/api/lab/resume": ({"plan": str}, lambda run: overnight.resume(run, spawn=notify.spawn, deliberate=True)),
+    "/api/lab/approve": ({"plan": str}, lambda run: _with_last(overnight.authorize(run, spawn=notify.spawn))),
+    "/api/lab/resume": ({"plan": str}, lambda run: _with_last(overnight.resume(run, spawn=notify.spawn, deliberate=True))),
     "/api/overnight/recovery": ({"plan": str, "enabled": bool}, overnight.set_recovery),
     "/api/archive/report": ({"run": str, "key": str}, archive_reports.report),
     "/api/scout/add": ({"card": dict}, lambda card: _scout_change(scout.add, card)),
@@ -100,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/review/auto": auto_review.summary,
                    "/api/lab/audit": research_review.audit,
                    "/api/lab/insights": insights.summary,
-                   "/api/lab/stop": lab.stop,
+                   "/api/lab/stop": lambda: _with_last(lab.stop()),
                    "/api/firms": lambda: dict(firms=prop.FIRMS, first=prop.FIRM, routing=False),
                    "/api/system/status": system.status,
                    "/api/desk/state": desk.state,

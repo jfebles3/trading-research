@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 import json
 from math import sqrt
 
-from . import history, lab, probability
+from . import archive_reports, history, lab, probability
 
 
 def _saved_reports(directory, run_id):
@@ -38,12 +38,13 @@ def _calibration(report):
 
 
 def summary(directory=history.DIRECTORY):
-    """Summarize the current lab plan and saved reports without touching market data.
+    """Summarize the current lab plan, or the last finished run until it has results. Never touches market data.
 
     Report logs are grouped by the saved entry minute and direction. Comparisons are
     descriptive and do not alter the lab's pre-existing grades.
     """
     status = lab.status(directory)
+    status = archive_reports.last(directory, status) or status
     if not status.get("ready"):
         return {"ready": False, "state": status.get("state", "no data"), "run_id": None,
                 "counts": {"ideas": 0, "reports": 0, "failures": 0}, "failure_tallies": [],

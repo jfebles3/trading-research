@@ -132,6 +132,14 @@ def preserve(current, directory=history.DIRECTORY):
     return current
 
 
+def last(directory=history.DIRECTORY, current=None):
+    """The newest saved run, for screens to show while the current plan has no results. None once it has its own."""
+    if (current or lab.status(directory)).get("state") == "finished":
+        return None
+    run = next((r["run_id"] for r in list_runs(directory) if r["available"]), None)
+    return run and json.loads(_read(directory, "SELECT status FROM runs WHERE run_id=?", (run,))[0][0])
+
+
 def report(run, key, directory=history.DIRECTORY):
     """Return the exact report snapshot for a run and idea, without regrading."""
     rows = _read(directory, "SELECT r.fingerprint,p.report FROM runs r LEFT JOIN reports p "

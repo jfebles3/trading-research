@@ -477,6 +477,21 @@ const Charts = (() => {
     };
   }
 
+  function results(nets) {
+    return (g, w, h, k) => {
+      const right = 70, top = Math.max(...nets.map(Math.abs), 1), mid = h / 2, slot = (w - right) / nets.length, body = clamp(slot * .7, 1.5, 28);
+      g.fillStyle = css("--line");
+      g.fillRect(0, mid, w - right, 1);
+      nets.forEach((v, i) => {
+        const t = clamp(k * 1.6 - i / nets.length * .6, 0, 1), tall = Math.abs(v) / top * (mid - 12) * t, tone = css(v < 0 ? "--bad" : "--good");
+        g.fillStyle = tone;
+        g.beginPath();
+        g.roundRect(i * slot + (slot - body) / 2, v < 0 ? mid + 1 : mid - tall, body, Math.max(1, tall), 3);
+        g.fill();
+      });
+    };
+  }
+
   // One picture for each test on the Report screen.
   function histogram(values, {mark = null, label = "", limit = false, even = false, format = usd} = {}) {
     return (g, w, h, k) => {

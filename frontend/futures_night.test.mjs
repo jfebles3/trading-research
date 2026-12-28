@@ -23,6 +23,14 @@ test("every check in the lab and the weekly study has a picture", () => {
   for (const name of names) assert.equal(typeof Charts.pictures[name], "function", name);
 });
 
+test("the nearby settings picture draws one bar for each setting", () => {
+  let bars = 0;
+  const g = new Proxy({roundRect: () => bars++}, {get: (o, k) => o[k] ?? (() => ({width: 0}))});
+  const Charts = new Function("matchMedia", "document", "getComputedStyle", charts + "\nreturn Charts;")(() => ({matches: true}), {}, () => ({getPropertyValue: () => "#fff"}));
+  Charts.pictures["Nearby settings work"]({nearby: [100, -50, 20]})(g, 300, 200, 1);
+  assert.equal(bars, 3);
+});
+
 test("money reads the same everywhere", () => {
   const Charts = new Function("matchMedia", "document", "getComputedStyle", charts + "\nreturn Charts;")(() => ({matches: true}), {}, () => ({}));
   assert.deepEqual([1234, -50, 0].map(Charts.money), ["+$1,234", "−$50", "$0"]);

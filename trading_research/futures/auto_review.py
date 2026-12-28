@@ -5,7 +5,7 @@ from functools import lru_cache
 from math import isfinite
 from threading import Lock
 
-from . import evidence, historical_replay, history, lab, setups
+from . import archive_reports, evidence, historical_replay, history, lab, setups
 
 _lock = Lock()
 
@@ -91,6 +91,7 @@ def _scan(directory, run, reports):
 def summary(directory=history.DIRECTORY):
     with _lock:
         status = lab.status(directory)
+        status = archive_reports.last(directory, status) or status
         if status["state"] != "finished":
             return dict(routing=False, state=status["state"])
         run = status["id"]
