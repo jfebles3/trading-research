@@ -246,7 +246,7 @@
           el("span", {class: "dim"}, "Plan " + lab.id.slice(0, 8))));
     } else if (lab.state === "running") {
       box.replaceChildren(el("h2", {}, `Testing: ${lab.done} of ${lab.total} done`), el("div", {class: "meter", vars: {"--v": lab.done / lab.total * 100 + "%"}}, el("i")),
-        el("p", {}, "You can close the app. The PC has to stay awake. Passes and fails appear once every idea is done, because the luck test needs all of them."),
+        el("p", {}, "You can close the app. The PC has to stay awake. Passes and fails appear once every idea is done."),
         el("button", {type: "button", class: "button", on: {click: () => attempt(async () => { data.lab = await call("lab/stop"); tests(); })}}, "Stop"));
       if (lab.error) box.append(el("p", {class: "bad"}, lab.error + "."));
     }
@@ -1099,7 +1099,7 @@
     const spread = sample => sample.spread == null ? "unavailable" : sample.spread.toFixed(4) + " across " + sample.usable + " scores";
     $("in-audit").replaceChildren(
       take("Daily ", word("Sharpe"), " dispersion was " + spread(audit.lab) + " for this plan and " + spread(audit.sweep) +
-        " for Big Search. The luck test counts earlier attempts but uses this plan’s dispersion. The windows differ."),
+        " for Big Search. The luck test counts every earlier attempt and compares an idea with worthless ones, not with either figure. Runs finished before December 28, 2026 used their own plan’s figure. The windows differ."),
       take("This plan compares two halves of reused history. A separate ", word("walk-forward"), " study still needs 504 training sessions, a one-session gap and 63-session test windows."),
       take("MNQ fees per side are $" + (audit.fee_cents / 100).toFixed(2) + " in the model and $" +
         (audit.official_fee_cents / 100).toFixed(2) + " in Lucid’s commission table as checked on " + audit.checked + ". Spread and ", word("slippage"), " are separate."),

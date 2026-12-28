@@ -12,7 +12,7 @@ A Windows desktop app that searches for futures trading rules and tries hard to 
 4. **Final exam.** Prices from 2024-12-21 onward stay locked. The importer refuses those dates. The exam itself is not built yet.
 5. **Pretend trading** on live prices comes last and is also not built yet.
 
-Every rule tested is saved, including the failures, and later studies count all of them when judging luck using the [Deflated Sharpe Ratio](https://www.davidhbailey.com/dhbpapers/deflated-sharpe.pdf). Saved results cannot be edited or deleted through the database.
+Every rule tested is saved, including the failures, and later studies count all of them when judging luck using the [Deflated Sharpe Ratio](https://www.davidhbailey.com/dhbpapers/deflated-sharpe.pdf). The Lab compares each idea with the best score that many worthless ideas would reach by chance, which is a yearly Sharpe of about 1.85 with the margin for 2,942 tries. Scout's first screen uses a separate, simpler correction for the number of tries. Saved results cannot be edited or deleted through the database.
 
 ## Run it
 

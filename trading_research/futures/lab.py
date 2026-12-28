@@ -275,15 +275,25 @@ def measure(entry, days, contexts):
         evals=evals, log=log, later=str(days[middle].date))
 
 
+def _noise(days):
+    """Two scores spread as widely as worthless ideas would be over this many days.
+
+    The owner fixed this on 2026-12-28 and it is not to be loosened again. The spread of real ideas is wider because
+    some are plainly bad, which raised the bar for the rest.
+    """
+    edge = 1 / math.sqrt(2 * (days - 1))
+    return [edge, -edge]
+
+
 def luck(scores, attempted):
     """The score the best of this many lucky guesses would reach, as used by the luck test."""
     e, normal = validation._EULER, NormalDist()
     return stdev(scores) * ((1 - e) * normal.inv_cdf(1 - 1 / attempted) + e * normal.inv_cdf(1 - 1 / (attempted * math.e)))
 
 
-def judge(row, scores, attempted):
+def judge(row, attempted):
     """The ten tests. All must pass."""
-    dsr = _dsr(row["nets"], row["sharpe"], [s for s in scores if s is not None], attempted=attempted)
+    dsr = _dsr(row["nets"], row["sharpe"], _noise(len(row["nets"])), attempted=attempted)
     first, second = row["first"], row["second"]
     keeps = second / first if first and first > 0 and second is not None else None
     good = sum(n > 0 for n in row["nearby"])
@@ -413,7 +423,6 @@ def status(directory=history.DIRECTORY):
     reports = {k: json.loads(r) for k, r in _read(directory, "SELECT key,report FROM results WHERE plan=?", (run,))}
     prior = json.loads(text)["prior"]
     finished = len(reports) == len(listed)
-    scores = [r["sharpe"] for r in reports.values()]
     state = "waiting" if not row else "finished" if finished else "running" if row[0][1] > time.time() - STALE else "stopped"
     out = []
     for e in listed:
@@ -421,8 +430,8 @@ def status(directory=history.DIRECTORY):
         r = reports.get(e["key"])
         if r:
             item |= dict(net=r["net"], trades=r["trades"], wins=r["wins"])
-            if finished:  # the luck test is only fair once every idea has a score
-                checks = judge(r, scores, prior + len(listed))
+            if finished:
+                checks = judge(r, prior + len(listed))
                 item |= dict(checks=[c["passed"] for c in checks], passed=all(c["passed"] for c in checks))
         out.append(item)
     return dict(ready=True, id=run, state=state, error=row[0][3] if row else None, done=len(reports), total=len(listed), prior=prior,
@@ -439,8 +448,8 @@ def report(key, directory=history.DIRECTORY):
     scores = [r["sharpe"] for r in rows.values()]
     row = rows[key]
     attempted, known = json.loads(text)["prior"] + len(listed), [s for s in scores if s is not None]
-    row["checks"] = judge(row, scores, attempted)
-    row["luck"] = luck(known, attempted) if len(known) > 1 else None
+    row["checks"] = judge(row, attempted)
+    row["luck"] = luck(_noise(len(row["nets"])), attempted)
     del row["nets"]
     return row | dict(name=entry["name"], rule=entry["rule"], family=entry["family"], reward=entry["reward"],
                       idea=entry.get("idea"), scores=known, attempted=attempted, limit=LIMIT,

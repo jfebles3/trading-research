@@ -56,7 +56,7 @@ class LabTest(unittest.TestCase):
         self.assertEqual(sum(row["nets"]), row["net"])
         self.assertEqual(sum(y[1] for y in row["years"]), row["trades"])
         self.assertEqual(len(row["nearby"]), len(lab.NEARBY))
-        checks = lab.judge(row, [row["sharpe"], 0.0, .01], 3000)
+        checks = lab.judge(row, 3000)
         self.assertEqual([c["name"] for c in checks], list(lab.CHECKS))
         self.assertFalse(checks[0]["passed"])
         json.dumps(row, allow_nan=False)
@@ -142,6 +142,16 @@ class ApprovalTest(unittest.TestCase):
         self.assertEqual(lab.status(self.folder)["prior"], old["prior"] + 1)
         with patch.object(lab, "RISK", 31_000):  # its own results must not change its own fingerprint
             self.assertEqual(lab.plan(self.folder)[0], old["id"])
+
+    def test_the_luck_bar_stays_where_it_was_fixed(self):
+        """A yearly Sharpe of about 1.85 with 2,942 tries over 1,989 days. Do not lower it."""
+        def sure(yearly):
+            nets = [1000, -1000] * 994 + [0]
+            shift = yearly / 252 ** .5 * 1000
+            nets = [n + shift for n in nets]
+            return lab._dsr(nets, lab._sharpe(nets), lab._noise(len(nets)), attempted=2942)
+        self.assertLess(sure(1.80), .95)
+        self.assertGreater(sure(1.90), .95)
 
     def test_one_broken_idea_does_not_stop_the_rest(self):
         def job(args):
