@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import date, timedelta
+import json
 from pathlib import Path
 import random
 import tempfile
@@ -10,7 +11,21 @@ from tests.test_futures_setups import context, session
 from trading_research.futures import desk, evidence, history, lab, setups
 
 
+def market(days=70):
+    """A made-up history. The fifth day is a half day, and the ninth follows a contract change."""
+    bars = [session(n, 210 if n == 4 else 390) for n in range(days)]
+    contexts = [context(b, random.Random(n)) for n, b in enumerate(bars)]
+    contexts[8] = contexts[8]._replace(jump=None, prior_high=None, prior_low=None, prior_close=None, night_high=None, night_low=None)
+    return [history.Day(date(2020, 1, 1) + timedelta(days=n), b, 0) for n, b in enumerate(bars)], contexts
+
+
 class DeskTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        patched = patch.object(setups, "market", return_value=market())
+        patched.start()
+        cls.addClassCleanup(patched.stop)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -31,15 +46,13 @@ class DeskTest(unittest.TestCase):
                 desk.reset(self.path)
                 out = self.play(390 * 8, **{key: True})
                 self.assertGreater(out["trade_count"], 3)
-                state = desk._fresh(out["account"])
                 expected = []
-                for _ in range(8):
-                    bars = desk._day(state).bars
-                    hit = setups.find(key, bars, desk._context(state))
-                    if hit:
-                        expected.append(lab._run(bars, hit, desk.REWARD)["net_cents"])
-                    desk._close_day(state)
-                    desk._open_next(state)
+                with closing(desk._connect(self.path)) as db:
+                    for number in range(1, out["day"] + 1):
+                        _, bars, c = desk._day(db, dict(account=out["account"], session=number))
+                        hit = setups.find(key, bars, c)
+                        if hit and (number < out["day"] or hit.at < out["minute"]):
+                            expected.append(lab._run(bars, hit, desk.REWARD)["net_cents"])
                 self.assertEqual([t["net"] for t in reversed(out["trades"])], [n for n in expected if n])
 
     @staticmethod
@@ -96,7 +109,9 @@ class DeskTest(unittest.TestCase):
             now = desk.step(200, self.path)
             for number, (bars, levels) in played.items():
                 old = desk.day(number, self.path)
-                self.assertEqual((old["bars"][:389], old["levels"], len(old["bars"])), (bars, levels, 390))
+                self.assertEqual((old["bars"][:len(bars)], old["levels"]), (bars, levels))
+                if number < now["day"]:
+                    self.assertIn(len(old["bars"]), (210, 390))
                 trades = [t for t in now["trades"] if t["day"] == number]
                 self.assertEqual({s["opened"] for s in old["setups"]}, {t["opened"] for t in trades})
                 for t in trades:
@@ -108,6 +123,18 @@ class DeskTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     desk.day(bad, self.path)
         self.assertGreater(now["trade_count"], 2)
+
+    def test_days_come_from_the_history_and_an_old_made_up_account_ends(self):
+        days, _ = setups.market()
+        now = desk.step(1, self.path)
+        real = next(d for d in days if d.date.isoformat() == now["date"])
+        self.assertEqual(now["bars"], desk._rows(real.bars[:1]))
+        with closing(desk._connect(self.path)) as db, db:
+            db.execute("UPDATE state SET value=?", (json.dumps(dict(account=5, past=[], bots={"sweep": True})),))
+        fresh = desk.state(self.path)
+        self.assertEqual((fresh["account"], fresh["day"], fresh["trade_count"], [b["key"] for b in fresh["bots"]]), (6, 1, 0, ["sweep"]))
+        with patch.object(setups, "market", side_effect=ValueError("archive incomplete")), self.assertRaisesRegex(ValueError, "price history"):
+            desk.state(self.path.with_name("none.sqlite3"))
 
     def test_bad_input_is_refused(self):
         for bad in (0, 391, True, 1.5, "1"):

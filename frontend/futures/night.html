@@ -31,9 +31,7 @@
     </div>
     <h2 id="nav-practice">Practice</h2>
     <div role="group" aria-labelledby="nav-practice">
-      <a href="#live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 15v6M4.5 7h5v8h-5zM17 3v6M17 17v4M14.5 9h5v8h-5z"/></svg>Live</a>
-      <a href="#trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Trades</a>
-      <a href="#bots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14v11H5zM12 8V4M9 13v1.5M15 13v1.5M2 12v4M22 12v4"/></svg>Bots</a>
+      <a href="#practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 15v6M4.5 7h5v8h-5zM17 3v6M17 17v4M14.5 9h5v8h-5z"/></svg>Practice drill</a>
     </div>
     <h2 id="nav-setup">Setup</h2>
     <div role="group" aria-labelledby="nav-setup">
@@ -57,15 +55,8 @@
 
 <section id="overview" hidden>
   <h1 class="title">Overview</h1><p class="lead" id="ov-line"></p>
-  <div class="sheet wide">
-    <article class="cell glow"><header><h2>Practice account</h2><span class="chip" id="ov-firm"></span></header><p class="big" id="ov-balance"></p><p class="dim" id="ov-desk"></p><canvas id="ov-chart" data-h="250" role="img" aria-label="Practice balance after each trade, between the line where it passes and the line where it fails"></canvas></article>
-    <article class="cell meters" id="ov-room"></article>
-  </div>
   <div id="ov-close"><header class="sect"><h2>Closest ideas</h2><a href="#tests">See all</a></header><div class="sheet three" id="ov-best"></div></div>
-  <div class="sheet wide">
-    <article class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="250" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></article>
-    <article class="cell"><header><h2>Last trades</h2><a href="#trades">See all</a></header><ul class="last" id="ov-trades"></ul></article>
-  </div>
+  <article class="sheet"><div class="cell"><h2>Every idea tested, one square each</h2><canvas id="race" data-h="250" role="img" aria-label="One square per tested idea, colored by the test that stopped it. The counts are below."></canvas><ol class="squares" id="ov-counts"></ol></div></article>
 </section>
 
 <section id="ideas" hidden>
@@ -173,38 +164,18 @@
   </div>
 </section>
 
-<section id="live" hidden>
-  <h1 class="title">Live</h1>
-  <div class="hero"><b id="lv-balance"></b><p><span id="lv-line"></span><small>Practice market with made-up prices. No real orders exist here.</small></p>
+<section id="practice" hidden>
+  <h1 class="title">Practice drill</h1>
+  <div class="hero"><b id="lv-balance"></b><p><span id="lv-line"></span><small>Real past Nasdaq days, pretend money. This checks the stops, sizes and account rules. A profit here does not prove a bot works.</small></p>
     <div class="end controls"><button type="button" class="button primary" id="lv-play"></button><div class="pills" id="speed" role="group" aria-label="Speed"><button type="button" data-speed="1">1x</button><button type="button" data-speed="5">5x</button><button type="button" data-speed="30">30x</button></div><button type="button" class="button halt" id="lv-stop"></button></div></div>
   <div class="sheet side">
     <article class="cell"><header id="lv-look"><p id="lv-see" role="status"></p><div class="controls"><button type="button" class="button" id="lv-older">Previous trade</button><button type="button" class="button" id="lv-newer">Next trade</button><button type="button" class="button primary" id="lv-now">Back to now</button></div></header>
-      <canvas id="tape" data-h="480" data-fill tabindex="0" role="img" aria-label="Practice price chart with every trade marked. Use the left and right arrow keys to look back."></canvas></article>
-    <article class="cell"><h2 id="lv-firm"></h2><div id="lv-room"></div><dl class="facts" id="lv-facts"></dl><p class="dim" id="lv-count"></p><h2>Open trade</h2><div id="lv-position"></div><h2>Bots watching</h2><ul class="watch" id="lv-bots"></ul></article>
+      <canvas id="tape" data-h="480" tabindex="0" role="img" aria-label="Past price chart with every practice trade marked. Use the left and right arrow keys to look back."></canvas></article>
+    <article class="cell"><h2 id="lv-firm"></h2><div id="lv-room"></div><dl class="facts" id="lv-facts"></dl><p class="dim" id="lv-count"></p><h2>Open trade</h2><div id="lv-position"></div></article>
   </div>
-</section>
-
-<section id="trades" hidden>
-  <h1 class="title">Trades</h1>
-  <div class="hero"><b id="tr-net"></b><p><span id="tr-line"></span><small>Practice account. Made-up prices, real costs.</small></p><div class="pills end" id="tr-filter" role="group" aria-label="Bot"></div></div>
-  <p class="empty" id="tr-empty">Nothing here yet. Trades show up once the practice market has run. <a class="button primary" href="#live">Open the practice market</a></p>
-  <div id="tr-body">
-    <dl class="numbers" id="tr-numbers"></dl>
-    <div class="sheet"><article class="cell"><h2>Profit after each trade</h2><p class="tip" id="bars-tip"></p><canvas id="tr-curve" data-h="340" role="img" aria-label="Running profit after each trade. The table below has the same numbers."></canvas>
-      <h3>Drop from the best point</h3><canvas id="tr-under" data-h="110" role="img" aria-label="How far the balance sat below its best point"></canvas>
-      <h3>Each trade</h3><canvas id="bars" data-h="110" role="img" aria-label="Profit or loss of each trade in order"></canvas></article></div>
-    <div class="sheet"><article class="cell"><h2>Trade log</h2><p class="dim">Press a time to see that trade on the chart.</p><div class="scroll tall"><table id="tr-table"></table></div></article>
-    <article class="cell" id="tr-refused"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></article></div>
-  </div>
-</section>
-
-<section id="bots" hidden>
-  <h1 class="title">Bots</h1>
-  <div class="hero"><b id="bt-on"></b><p><span id="bt-line"></span><small id="bt-sub"></small></p><button type="button" class="button end" id="bt-reset">Start a new practice account</button></div>
-  <div class="sheet">
-    <article class="cell"><h2>All bots on one scale</h2><p class="dim" id="bt-note"></p><canvas id="bt-chart" data-h="320" role="img" aria-label="Practice profit of every bot after each of its trades"></canvas></article>
-    <div class="cell"><div class="scroll"><table class="roster" id="bt-list"></table></div></div>
-  </div>
+  <article class="sheet"><div class="cell"><header><div><h2>Bots</h2><p class="dim" id="bt-line"></p></div><button type="button" class="button" id="bt-reset">Start a new practice account</button></header><div class="scroll"><table class="roster" id="bt-list"></table></div></div></article>
+  <article class="sheet"><div class="cell"><h2>Trade log</h2><p class="dim">Press a time to see that trade on the chart.</p><div class="scroll tall"><table id="tr-table"></table></div></div></article>
+  <article class="sheet" id="tr-refused"><div class="cell"><h2>Orders refused</h2><p class="dim">The risk manager said no to these.</p><div class="scroll tall"><table id="tr-blocked"></table></div></div></article>
 </section>
 
 <section id="system" hidden>

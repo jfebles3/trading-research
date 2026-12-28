@@ -33,7 +33,7 @@
   const data = {};
   let screen = "", moving = 0, ready = false;
   const places = {};  // how far down each screen was, so coming back lands on the same spot
-  const title = name => ({playback: "Replay"}[name] ?? name[0].toUpperCase() + name.slice(1));
+  const title = name => ({playback: "Replay", practice: "Practice drill"}[name] ?? name[0].toUpperCase() + name.slice(1));
 
   // Small helpers. Styles go through the style object because the page allows no inline styles.
   function el(tag, options = {}, ...kids) {
@@ -186,7 +186,7 @@
       running: [`Tests are running: ${lab?.done} of ${lab?.total} ideas done.`, "Watch the tests", "#tests"],
       stopped: ["The tests stopped early. You can carry on where they left off.", "Go to the tests", "#tests"],
       finished: [passed ? "At least one idea passed. Read its report. A separate locked examination still requires approval." : "No idea qualified. See which checks failed.", "Review the run", "#insights"],
-    }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "Open the practice desk", "#live"];
+    }[lab?.state] ?? ["Price history is missing on this PC, so new tests cannot run.", "See past ideas", "#ideas"];
     return {passed, tried: stages[0][1] + done.length, groups, next};
   }
   function start(fresh) {
@@ -200,33 +200,11 @@
   // Ideas that made money, the most tests passed first
   const score = i => i.checks.filter(Boolean).length;
   const closest = ideas => ideas.filter(i => i.net > 0).sort((a, b) => score(b) - score(a));
-  const meter = (name, value, share, left, right, hit) => el("div", {class: hit ? "rule hit" : "rule"}, el("p", {}, name, bold(value)),
-    el("div", {class: "seg", vars: {"--v": clamp(share, 0, 1) * 100 + "%"}}, el("i")), el("div", {class: "ends"}, el("span", {}, left), el("span", {}, right)));
   function overview(fresh) {
-    const {passed, tried, groups} = summary(), desk = data.desk, lab = data.lab;
+    const {passed, tried, groups} = summary(), lab = data.lab;
     $("ov-line").textContent = tried ? `${count(passed)} of ${count(tried)} ideas have passed every test` : "No ideas tested yet";
     $("ov-counts").replaceChildren(...groups.map(([label, n, color]) => el("li", {}, el("i", {vars: {"--c": color}}), bold(count(n)), el("span", {}, label))));
     if (tried) paint($("race"), Charts.squares(groups.map(g => g[1]), groups.findIndex(g => g[0] === "Passed")), fresh ? 2600 : 0);
-    if (desk) {
-      const room = desk.balance - desk.floor, lost = Math.max(0, -desk.today), full = Math.max(0, ...desk.equity) - desk.floor, values = desk.equity.map(v => v / 100);
-      const rest = desk.trade_count ? `${money(desk.today / 100)} today, ${desk.wins} of ${desk.trade_count} trades won. Prices are made up` : "No trades yet. Prices are made up";
-      const draw = pick => Charts.account(values, desk.target / 100, desk.floor / 100, pick);
-      $("ov-balance").textContent = money(desk.balance / 100);
-      $("ov-firm").textContent = desk.firm.split(", ").at(-1);
-      $("ov-desk").textContent = rest;
-      paint($("ov-chart"), draw(), fresh ? 900 : 0);
-      probe($("ov-chart"), values.length, draw, i => {
-        const t = i ? desk.trades[values.length - 1 - i] : null;
-        $("ov-desk").textContent = i == null ? rest : t ? `${money(values[i])} after ${botName(t.bot)}, ${money(t.net / 100)}` : i ? money(values[i]) : "Start";
-      });
-      $("ov-room").replaceChildren(
-        meter("Profit target", usd(desk.target / 100), desk.balance / desk.target, desk.balance > 0 ? usd(desk.balance / 100) + " made" : desk.balance ? "Below the start" : "Nothing made yet", usd((desk.target - desk.balance) / 100) + " to go"),
-        meter("Room before failing", usd(room / 100), room / full, "Fails at " + usd(desk.floor / 100), "Full room is " + usd(full / 100)),
-        meter("Daily loss used", `${usd(lost / 100)} of ${usd(desk.daily_loss / 100)}`, lost / desk.daily_loss, lost >= desk.daily_loss ? "Limit reached" : usd((desk.daily_loss - lost) / 100) + " left", lost >= desk.daily_loss ? "Bots are done" : "", lost >= desk.daily_loss));
-      $("ov-trades").replaceChildren(...desk.trades.slice(0, 7).map(t => el("li", {}, bold(botName(t.bot)), el("b", {class: tone(t.net)}, money(t.net / 100)),
-        el("span", {}, `${t.side > 0 ? "Long" : "Short"} ${t.size}, day ${t.day}`), el("span", {}, t.reason))));
-      if (!desk.trades.length) $("ov-trades").replaceChildren(el("li", {}, "None yet"));
-    }
     const best = lab?.state === "finished" ? closest(lab.ideas).slice(0, 3) : [];
     $("ov-close").hidden = !best.length;
     if (!best.length || !fresh) return;
@@ -279,7 +257,7 @@
   function doing() {
     const testing = data.lab?.state === "running";
     $("doing").hidden = !testing && !playing;
-    $("doing").href = testing ? "#tests" : "#live";
+    $("doing").href = testing ? "#tests" : "#practice";
     $("doing").textContent = testing ? `Testing, ${data.lab.done} of ${data.lab.total} done` : "Practice is running";
   }
   let watching = 0;
@@ -783,7 +761,7 @@
   };
   $("pr-form").onsubmit = event => event.preventDefault();
 
-  // Practice desk: Live, Trades and Bots read the same state
+  // Practice drill
 
   const PACE = 600, SPAN = 72, tape = {}, days = {};
   let look = null;  // where the chart is looking when it is not following the newest price: {day, from, trade}
@@ -791,6 +769,7 @@
   const botName = key => data.desk.bots.find(b => b.key === key)?.name ?? key;
 
   const same = (a, b) => a?.session === b?.session && a?.opened === b?.opened;
+  const date = day => new Date(day + "T12:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", day: "numeric", year: "numeric"});
   const dayKey = day => `${data.desk.account}/${day}/${data.desk.trades.filter(t => t.day === day).length}`;
   // The trade before (1) or after (-1) the picked one, or the part of the chart in view. The list is newest first.
   function beside(by) {
@@ -809,7 +788,7 @@
     tape.day = day;
     $("lv-see").textContent = picked ? `Day ${picked.day}, ${clock(picked.opened)}. ${botName(picked.bot)} went ${picked.side > 0 ? "long" : "short"} with ${picked.size} ${picked.size === 1 ? "micro" : "micros"}. ` +
       `${{Stop: "It hit its stop", Target: "It hit its target", "End of day": "It closed at the end of the day"}[picked.reason] ?? "You stopped it"} at ${clock(picked.closed)}, ${money(picked.net / 100)}.` :
-      look ? `Looking back at day ${day}.` : "Drag the chart to look back.";
+      look ? `Looking back at day ${day}${old ? ", " + date(old.date) : ""}.` : "Drag the chart to look back.";
     $("lv-older").disabled = !beside(1);
     $("lv-newer").disabled = !beside(-1);
     $("lv-now").hidden = !look;
@@ -817,7 +796,7 @@
       g.fillStyle = css("--dim");
       g.textAlign = "center";
       g.font = '15px Geist, sans-serif';
-      g.fillText(d.status === "trading" && d.day > 1 ? `Press Play to start day ${d.day}.` : "Press Play to open the practice market.", w / 2, h / 2);
+      g.fillText(d.status === "trading" && d.day > 1 ? `Press Play to start day ${d.day}.` : "Press Play to start the drill.", w / 2, h / 2);
     });
     // A trade that closed since then changes what this day holds
     if (look && !old && !turning) {
@@ -839,8 +818,8 @@
   async function lookAt(trade) {
     if (!await fetchDay(trade.day)) return;
     look = {day: trade.day, from: (trade.opened + trade.closed) / 2 - SPAN / 2 - 4, trade};
-    if (screen === "live") drawTape(false, 250);
-    else location.hash = "live";
+    drawTape(false, 250);
+    $("tape").scrollIntoView({block: "center"});
   }
   // Pan by a number of minutes, on into the day before or after. Reaching the newest price goes back to following it.
   let turning = false;
@@ -890,13 +869,15 @@
     pan((event.deltaX || event.deltaY) / slot());
   }, {passive: false});
 
-  function live(fresh) {
+  function practice(fresh) {
     const d = data.desk;
-    if (!d) return;
+    all("#practice > :not(h1, .hero)").forEach(part => (part.hidden = !d));
+    all("#practice .controls button").forEach(b => (b.disabled = !d));
+    if (!d) return void ($("lv-line").textContent = "The drill needs the saved Nasdaq price history on this PC.");
     $("lv-balance").textContent = money(d.balance / 100);
     $("lv-balance").className = tone(d.balance);
     const ended = {passed: "This practice account reached its target", failed: "This practice account hit its loss limit"}[d.status];
-    $("lv-line").textContent = ended ?? `Day ${d.day}, ${d.minute < 0 ? "before the open" : clock(d.minute)}. ${d.stopped ? "Everything is stopped" : d.day_stopped ? "Daily loss limit reached" : money(d.today / 100) + " today"}`;
+    $("lv-line").textContent = ended ?? `Day ${d.day}, ${date(d.date)}, ${d.minute < 0 ? "before the open" : clock(d.minute)}. ${d.stopped ? "Everything is stopped" : d.day_stopped ? "Daily loss limit reached" : money(d.today / 100) + " today"}`;
     $("lv-play").replaceChildren(el("kbd", {}, "Space"), ended ? "New account" : playing ? "Pause" : "Play");
     $("lv-stop").textContent = d.stopped ? "Allow trading again" : "Stop everything";
     $("lv-stop").classList.toggle("halt", !d.stopped);
@@ -911,9 +892,8 @@
     $("lv-position").replaceChildren(p ? el("div", {class: "open"}, el("b", {class: tone(p.open_net)}, money(p.open_net / 100)),
       el("p", {class: "dim"}, `${p.side > 0 ? "Long" : "Short"} ${p.size} ${p.size === 1 ? "micro" : "micros"} from ${clock(p.opened)}, by ${botName(p.bot)}`)) :
       el("p", {class: "dim"}, order ? `${botName(order.bot)} enters at the next minute.` : "None. Only one trade can be open at a time."));
-    const on = d.bots.filter(b => b.on);
-    $("lv-bots").replaceChildren(...(on.length ? on.map(b => el("li", {class: b.busy ? "busy" : ""}, b.name, el("span", {class: b.busy ? "" : b.trades ? tone(b.net) : "idle"}, b.busy ? "In a trade" : b.trades ? money(b.net / 100) : "Watching"))) :
-      [el("li", {}, "Every bot is off. Turn some on in Bots.")]));
+    trades();
+    bots();
   }
   async function tick(minutes) {
     if (waiting) return;
@@ -923,34 +903,38 @@
       playing = false;
     });
     waiting = false;
-    const before = data.desk.trade_count;
     if (d) data.desk = d;
     if (data.desk.status !== "trading" || data.desk.stopped) playing = false;
     if (!playing) doing();
-    if (screen === "live") live();
-    else if (data.desk.trade_count !== before && ["overview", "trades"].includes(screen)) ({overview, trades})[screen](false);
+    if (screen === "practice") practice();
   }
   function play() {
     clearInterval(moving);
     if (playing) moving = setInterval(() => (playing ? tick(speed) : clearInterval(moving)), PACE);
     doing();
-    live();
+    practice();
   }
   const deskCall = (path, body) => attempt(async () => {
     data.desk = await call("desk/" + path, body);
   });
+  // Opening an account reads the price history, which can take a few seconds
+  async function renew() {
+    playing = false;
+    doing();
+    loading("practice", true);
+    await deskCall("reset");
+    loading("practice", false);
+    look = null;
+    practice(true);
+  }
   $("lv-play").onclick = async () => {
-    if (data.desk.status !== "trading") {
-      await deskCall("reset");
-      look = null;
-      return live(true);
-    }
+    if (data.desk.status !== "trading") return renew();
     if (data.desk.stopped) await deskCall("resume");
     playing = !playing;
     play();
   };
   addEventListener("keydown", event => {
-    if (event.key !== " " || event.repeat || screen !== "live" || !ready || $("ask").open || event.target.closest("button, a, input, select")) return;
+    if (event.key !== " " || event.repeat || screen !== "practice" || !ready || !data.desk || $("ask").open || event.target.closest("button, a, input, select")) return;
     event.preventDefault();
     $("lv-play").click();
   });
@@ -964,104 +948,38 @@
     clearInterval(moving);
     doing();
     await deskCall(data.desk.stopped ? "resume" : "stop");
-    live();
+    practice();
   };
 
-  let only = "", shown = [];
-  function trades(fresh) {
-    const d = data.desk;
-    if (!d) return;
-    const used = d.bots.filter(b => b.trades);
-    if (only && !used.some(b => b.key === only)) only = "";
-    $("tr-filter").hidden = used.length < 2;
-    $("tr-filter").replaceChildren(el("button", {type: "button", "data-bot": ""}, "All"), ...used.map(b => el("button", {type: "button", "data-bot": b.key}, b.name)));
-    pressed($("tr-filter"), "bot", only);
-    const list = d.trades.filter(t => !only || t.bot === only), net = list.reduce((n, t) => n + t.net, 0);
-    shown = [...list].reverse();
-    $("tr-net").textContent = money(net / 100);
-    $("tr-net").className = tone(net);
-    const wins = list.filter(t => t.net > 0).length;
-    $("tr-empty").hidden = list.length + d.blocked.length > 0;
-    $("tr-refused").hidden = !d.blocked.length;
-    $("tr-body").hidden = !$("tr-empty").hidden;
-    $("tr-line").textContent = list.length ? `from ${count(list.length)} trades, ${pct(wins / list.length)} won` : "No trades yet";
-    const total = [0], drop = [0], ticks = [];
-    let best = 0;
-    shown.forEach((t, i) => {
-      total.push(total[i] + t.net / 100);
-      best = Math.max(best, total[i + 1]);
-      drop.push(total[i + 1] - best);
-      if (t.day !== shown[i - 1]?.day) ticks.push([i + 1, "Day " + t.day]);
-    });
-    const lost = list.length - wins, side = up => list.filter(t => t.net > 0 === up).reduce((n, t) => n + t.net, 0) / 100;
-    pairs($("tr-numbers"), [["Average win", wins ? money(side(true) / wins) : "None"], ["Average loss", lost ? usd(side(false) / lost) : "None"], ["Average trade", list.length ? money(net / 100 / list.length) : "None", net < 0 ? "bad" : ""],
-      ["Worst drop", usd(Math.min(...drop))], ["Orders refused", count(d.blocked_count)]]);
-    const curve = pick => Charts.curve(total, {pick}), under = pick => Charts.under(drop, [], {ticks, pick}), each = pick => Charts.results(shown.map(t => t.net), pick == null ? null : pick - 1);
-    const point = pick => {
-      const t = shown[pick - 1];
-      paint($("tr-curve"), curve(pick), fresh ? 900 : 0);
-      paint($("tr-under"), under(pick), fresh ? 900 : 0);
-      paint($("bars"), each(pick), fresh ? 900 : 0);
-      $("bars-tip").textContent = t ? `Day ${t.day}, ${clock(t.opened)} to ${clock(t.closed)}. ${botName(t.bot)}, ${t.side > 0 ? "long" : "short"} ${t.size} micros. ${t.reason}. ${money(t.net / 100)}, ${money(total[pick])} in total.` : list.length ? "Point at a chart to see a trade." : "";
-    };
-    point(null);
-    fresh = false;
-    for (const [node, draw] of [[$("tr-curve"), curve], [$("tr-under"), under], [$("bars"), each]]) probe(node, total.length, draw, point, node.id === "bars" ? .5 : 0);  // a bar covers the space before its point
-    const price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
+  // Both tables are rebuilt only when they changed, so a running drill never takes the focus or the sort order away.
+  const drawn = {};
+  const changed = (name, value) => drawn[name] !== (drawn[name] = JSON.stringify(value));
+  function trades() {
+    const d = data.desk, list = d.trades, price = v => (v / 4).toLocaleString("en-US", {minimumFractionDigits: 2});
+    if (!changed("trades", [d.account, d.trade_count, d.blocked_count])) return;
     sortable($("tr-table"), list.length ? ["Opened", "Bot", "Side", ["Size", "n"], ["In", "n"], ["Out", "n"], "Closed by", ["Risked", "n"], ["Result", "n"]] : [], list.map(t => row([[el("button", {type: "button", class: "link", on: {click: () => lookAt(t)}}, `Day ${t.day}, ${clock(t.opened)}`), "", t.day * 1000 + t.opened], botName(t.bot), t.side > 0 ? "Long" : "Short", [t.size, "n"], [price(t.entry), "n"], [price(t.exit), "n"], t.reason, [usd(t.risk / 100), "n"], [money(t.net / 100), "n " + tone(t.net)]])));
     if (!list.length) $("tr-table").replaceChildren(el("caption", {class: "dim"}, "None so far."));
+    $("tr-refused").hidden = !d.blocked.length;
     sortable($("tr-blocked"), d.blocked.length ? ["When", "Bot", "Why"] : [], d.blocked.map(b => row([[`Day ${b.day}, ${clock(b.minute)}`, "", b.day * 1000 + b.minute], botName(b.bot), b.reason])));
   }
-  $("tr-filter").onclick = event => {
-    if (event.target.dataset.bot == null) return;
-    only = event.target.dataset.bot;
-    trades(true);
-  };
-
-  let lit = null;
-  function bots(fresh) {
-    const d = data.desk;
-    if (!d) return;
-    const on = d.bots.filter(b => b.on).length, used = d.bots.filter(b => b.trades);
-    $("bt-on").textContent = on;
-    $("bt-line").textContent = `of ${d.bots.length} bots are on`;
-    $("bt-sub").textContent = data.lab?.state === "finished" ? "Turning one on here only affects the practice account." : "None has passed its tests yet, so this is only a rehearsal.";
-    if (!used.some(b => b.key === lit)) lit = used.reduce((a, b) => (!a || b.net > a.net ? b : a), null)?.key;
-    $("bt-note").textContent = used.length ? "Practice profit on made-up prices, after costs. Point at a bot below to light its line." : "Lines appear once the practice market has run on the Live screen.";
-    $("bt-chart").hidden = !used.length;
-    const draw = ms => paint($("bt-chart"), Charts.compare(used.map(b => ({key: b.key, name: b.name, values: b.curve.map(v => v / 100)})), lit), ms);
-    if (used.length) draw(fresh ? 900 : 0);
-    const minis = [];
-    const rows = [...d.bots].sort((a, b) => b.on - a.on).map(b => {
+  function bots() {
+    const d = data.desk, lab = data.lab;
+    if (!changed("bots", [d.bots, lab?.state])) return;
+    $("bt-line").textContent = `${d.bots.filter(b => b.on).length} of ${d.bots.length} are on. Switching one only affects this drill.`;
+    sortable($("bt-list"), ["On", "Bot", ["Tests passed", "n"]], [...d.bots].sort((a, b) => b.on - a.on).map(b => {
       const flip = el("button", {type: "button", class: "switch", role: "switch", "aria-checked": String(b.on), "aria-label": b.name, id: "bot-" + b.key, on: {click: async () => {
         await deskCall("bot", {bot: b.key, on: !b.on});
-        bots();
+        practice();
         $("bot-" + b.key).focus();
       }}});
-      const best = data.lab?.ideas?.filter(i => i.name === b.name && i.checks).map(i => i.checks.filter(Boolean).length) ?? [], mini = b.trades ? el("canvas", {"data-h": 30, "aria-hidden": "true"}) : null;
-      if (mini) minis.push([mini, b]);
-      const light = () => {
-        if (!b.trades || lit === b.key) return;
-        lit = b.key;
-        draw(0);
-      };
-      const line = row([[flip, "", b.on ? 0 : 1], el("div", {}, b.name, el("small", {}, b.rule)), [b.trades ? `${b.wins} of ${b.trades}` : "No trades", "n", b.trades ? b.wins / b.trades : null],
-        [best.length ? `${Math.max(...best)} of ${data.lab.checks.length}` : "Not run", "n"], [b.trades ? el("div", {class: "gain"}, mini, el("span", {}, money(b.net / 100))) : "", "n " + tone(b.net), b.trades ? b.net : null]]);
+      const passed = lab?.ideas?.filter(i => i.name === b.name && i.checks).map(i => i.checks.filter(Boolean).length) ?? [];
+      const line = row([[flip, "", b.on ? 0 : 1], el("div", {}, b.name, el("small", {}, b.rule)), [passed.length ? `${Math.max(...passed)} of ${lab.checks.length}` : "Not run", "n"]]);
       line.className = b.on ? "on" : "off";
-      line.addEventListener("pointerenter", light);
-      line.addEventListener("focusin", light);
       return line;
-    });
-    sortable($("bt-list"), ["On", "Bot", ["Won", "n"], ["Tests passed", "n"], ["Practice", "n"]], rows);
-    for (const [mini, b] of minis) paint(mini, Charts.curve(b.curve.map(v => v / 100), {plain: true}));
+    }));
   }
   $("bt-reset").onclick = async () => {
-    if (!await sure("Start a new practice account?", "The current one ends here. Its trades stay saved but leave this screen.", "Start a new one")) return;
-    playing = false;
-    doing();
-    await deskCall("reset");
-    look = null;
-    bots(true);
+    if (await sure("Start a new practice account?", "The current one ends here. Its trades stay saved but leave this screen.", "Start a new one")) await renew();
   };
 
   // System
@@ -1230,7 +1148,7 @@
 
   const screens = {
     scout: () => Scout.show(call),
-    start: () => { start(true); Scout.launchSummary(call); }, overview: () => overview(true), ideas: () => ideas(true), tests, report, system, live: () => live(true), trades: () => trades(true), bots: () => bots(true),
+    start: () => { start(true); Scout.launchSummary(call); }, overview: () => overview(true), ideas: () => ideas(true), tests, report, system, practice: () => practice(true),
     insights,
     playback: () => {
       Historical.show(data.lab, call, replayKey, replayIndex);

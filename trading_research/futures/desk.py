@@ -1,4 +1,6 @@
-"""Paper desk: several bots share one practice account on made-up prices. It has no broker, feed or live order code.
+"""Practice drill: several bots share one pretend account on past market days. It has no broker, feed or live order code.
+
+The days come from the development history earlier tests already used, so a result here is never evidence about a bot.
 
 Bots only ask to trade. One risk manager decides, so two bots can never fight over the account.
 Each step reads closed minutes only and enters at the next open, the same way the tests do.
@@ -7,14 +9,13 @@ from __future__ import annotations
 
 from collections import namedtuple
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from functools import lru_cache
 import json
 from math import ceil
 from pathlib import Path
 import random
 import sqlite3
-from statistics import median
 from threading import Lock
 
 from . import lab, prop, setups
@@ -23,72 +24,59 @@ from .replay import Bar
 
 DATABASE = Path(__file__).resolve().parents[2] / "logs/futures/desk.sqlite3"
 SYMBOL = "MNQH27"
-MINUTES = 390
-WARMUP = 20
+MINUTES = 390  # a full session. Half days are shorter
+AHEAD = 30  # days copied from the price history at a time, because reading it takes seconds
 DAILY_LOSS = 2 * lab.RISK  # stop for the day after about two full losses
 REWARD = 1.0
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS days (account INTEGER NOT NULL, session INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(account,session));
 CREATE TABLE IF NOT EXISTS trades (id INTEGER PRIMARY KEY, account INTEGER NOT NULL, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS blocked (id INTEGER PRIMARY KEY, account INTEGER NOT NULL, value TEXT NOT NULL);
 """
 _lock = Lock()
-Practice = namedtuple("Practice", "bars night_high night_low")
+Practice = namedtuple("Practice", "date bars context")
+
+
+def _copy_days(db, state):
+    """Save the next few past days for this account. Each account starts at its own place in the history and wraps at the end."""
+    try:
+        days, contexts = setups.market()
+    except (OSError, ValueError) as exc:
+        raise ValueError("Practice needs the saved Nasdaq price history on this PC") from exc
+    first = random.Random(f"practice {state['account']}").randrange(len(days))
+    for number in range(state["session"], state["session"] + AHEAD):
+        i = (first + number - 1) % len(days)
+        bars = days[i].bars
+        db.execute("INSERT OR IGNORE INTO days VALUES (?,?,?)", (state["account"], number, json.dumps(dict(
+            date=days[i].date.isoformat(), opened=bars[0].at.isoformat(), symbol=bars[0].symbol, bars=_rows(bars), context=contexts[i]))))
 
 
 @lru_cache(maxsize=4)
-def session(number, opened, reached):
-    """Made-up minute bars. The same number and opening price always give the same day.
+def _decode(text):
+    value = json.loads(text)
+    opened = datetime.fromisoformat(value["opened"])
+    bars = tuple(Bar(opened + timedelta(minutes=i), value["symbol"], *row) for i, row in enumerate(value["bars"]))
+    return Practice(value["date"], bars, setups.Context(*value["context"]))
 
-    reached is the overnight range as ticks above and below the open.
-    """
-    rng = random.Random(f"practice {number}")
-    wild, drift, price, bars = rng.uniform(.7, 1.5), 0, opened, []
-    at = datetime(2030, 1, 1, 14, 30, tzinfo=timezone.utc) + timedelta(days=number)
-    for i in range(MINUTES):
-        if rng.random() < .04:
-            drift = rng.choice((-9, -4, 0, 0, 0, 4, 9))
-        busy = wild * (1.7 if i < 45 or i > 345 else 1)
-        first = price + rng.randint(-2, 2)
-        price = max(4000, first + round(rng.gauss(drift, 20) * busy))
-        reach = lambda: round(abs(rng.gauss(0, 9)) * busy)
-        bars.append(Bar(at + timedelta(minutes=i), SYMBOL, first, max(first, price) + reach(), min(first, price) - reach(), price))
-    return Practice(tuple(bars), opened + reached[0], opened - reached[1])
+
+def _day(db, state):
+    find = lambda: db.execute("SELECT value FROM days WHERE account=? AND session=?", (state["account"], state["session"])).fetchone()
+    row = find()
+    if not row:
+        _copy_days(db, state)
+        row = find()
+    return _decode(row[0])
 
 
 def _open_next(state):
-    """Set up the next session from yesterday's close."""
-    number = state["session"] + 1
-    rng = random.Random(f"night {number}")
-    last = state["past"][-1][3] if state["past"] else 88_000
-    state.update(session=number, opened=max(8000, last + round(rng.gauss(0, 180))), minute=-1,
-                 night=[rng.randint(20, 260), rng.randint(20, 260)], day_start=state["balance"], traded=[], day_stopped=False)
-
-
-def _day(state):
-    return session(state["session"], state["opened"], tuple(state["night"]))
-
-
-def _context(state):
-    past, day = state["past"], _day(state)
-    high, low, _, close = past[-1]
-    return setups.Context(median(h - l for h, l, _, _ in past), MINUTES, state["opened"] - close, sum(c - o for _, _, o, c in past),
-                          high, low, close, day.night_high, day.night_low)
-
-
-def _close_day(state):
-    bars = _day(state).bars
-    state["past"] = (state["past"] + [[max(b.high_ticks for b in bars), min(b.low_ticks for b in bars),
-                                       bars[0].open_ticks, bars[-1].close_ticks]])[-WARMUP:]
+    state.update(session=state["session"] + 1, minute=-1, day_start=state["balance"], traded=[], day_stopped=False)
 
 
 def _fresh(account=1, bots=None):
-    state = dict(account=account, session=(account - 1) * 10_000, past=[], balance=0, floor=-RULES().max_loss, status="trading",
-                 stopped=False, position=None, order=None, best=0, days=0, equity=[0],
+    state = dict(account=account, session=0, balance=0, floor=-RULES().max_loss, status="trading",
+                 stopped=False, position=None, order=None, best=0, days=0,
                  bots=bots or {k: k in ("sweep_gap", "pullback", "opening") for k in setups.SETUPS if k != "odds"})
-    for _ in range(WARMUP):
-        _open_next(state)
-        _close_day(state)
     _open_next(state)
     return state
 
@@ -157,15 +145,14 @@ def _settle(db, state, price, reason):
         session=state["session"], bot=p["bot"], side=p["side"], size=p["size"], opened=p["opened"], closed=state["minute"], entry=p["entry"],
         exit=price - p["side"] * _side_cost(), reason=reason, net=net, risk=p["size"] * _unit_risk(p["stop"])))))
     state["position"] = None
-    state["equity"] = (state["equity"] + [state["balance"]])[-400:]
 
 
 def _minute(db, state):
     """Advance the practice clock by one minute."""
     rules = RULES()
     state["minute"] += 1
-    i, bars = state["minute"], _day(state).bars
-    bar, last = bars[i], i == MINUTES - 1
+    i, (_, bars, context) = state["minute"], _day(db, state)
+    bar, last = bars[i], i == len(bars) - 1
     if state["order"] and not last:
         state["position"], state["order"] = _enter(state["order"], bar) | dict(opened=i), None
     if state["position"]:
@@ -186,12 +173,11 @@ def _minute(db, state):
         if state["balance"] >= needed and state["days"] >= rules.min_days:
             state["status"] = "passed"
         else:
-            _close_day(state)
             _open_next(state)
         return
     if state["stopped"]:
         return
-    seen, context = bars[:i + 1], _context(state)
+    seen = bars[:i + 1]
     for key, on in state["bots"].items():
         if not on or key in state["traded"]:
             continue
@@ -220,7 +206,9 @@ def _connect(path):
 
 def _load(db):
     row = db.execute("SELECT value FROM state").fetchone()
-    return json.loads(row[0]) if row else _fresh()
+    state = json.loads(row[0]) if row else _fresh()
+    # Accounts saved before the drill used past days ran on made-up prices. They end, and a new one opens.
+    return _fresh(state["account"] + 1, state["bots"]) if "past" in state else state
 
 
 def _save(db, state):
@@ -231,37 +219,29 @@ def _rows(bars):
     return [[b.open_ticks, b.high_ticks, b.low_ticks, b.close_ticks] for b in bars]
 
 
-def _levels(state):
-    c = _context(state)
-    return [["Yesterday's high", c.prior_high], ["Yesterday's low", c.prior_low], ["Overnight high", c.night_high], ["Overnight low", c.night_low]]
+def _levels(c):
+    named = [["Yesterday's high", c.prior_high], ["Yesterday's low", c.prior_low], ["Overnight high", c.night_high], ["Overnight low", c.night_low]]
+    return [level for level in named if level[1] is not None]  # a contract change or a long break leaves some out
 
 
 def _view(db, state):
-    rules, bars = RULES(), _day(state).bars[:state["minute"] + 1]
-    before = (state["account"] - 1) * 10_000 + WARMUP  # sessions before this account's first day
-    numbered = lambda v: (item := json.loads(v)) | dict(day=item["session"] - before)
+    rules, today = RULES(), _day(db, state)
+    bars = today.bars[:state["minute"] + 1]
+    numbered = lambda v: (item := json.loads(v)) | dict(day=item["session"])
     rows = [numbered(v) for v, in db.execute("SELECT value FROM trades WHERE account=? ORDER BY id DESC", (state["account"],))]
     blocked = [numbered(v) for v, in db.execute("SELECT value FROM blocked WHERE account=? ORDER BY id DESC LIMIT 60", (state["account"],))]
     count = db.execute("SELECT COUNT(*) FROM blocked WHERE account=?", (state["account"],)).fetchone()[0]
-    bots = []
-    for key, on in state["bots"].items():
-        mine = [t["net"] for t in rows if t["bot"] == key]
-        family, name, rule = setups.SETUPS[key][:3]
-        total = [0]
-        for net in reversed(mine):
-            total.append(total[-1] + net)
-        bots.append(dict(key=key, name=name, family=family, rule=rule, on=on, trades=len(mine), wins=sum(n > 0 for n in mine), net=sum(mine),
-                         curve=total[-60:], busy=bool(state["position"] and state["position"]["bot"] == key)))
+    bots = [dict(key=key, name=setups.SETUPS[key][1], rule=setups.SETUPS[key][2], on=on) for key, on in state["bots"].items()]
     p = state["position"]
     # The last bar of a finished account has no later price, so there is nothing left to mark.
     if p:
         p = p | dict(open_net=_worth(p, bars[-1].close_ticks))
-    return dict(practice=True, routing=False, account=state["account"], day=state["session"] - before,
-                minute=state["minute"], minutes=MINUTES, bars=_rows(bars), levels=_levels(state),
+    return dict(practice=True, routing=False, account=state["account"], day=state["session"], date=today.date,
+                minute=state["minute"], bars=_rows(bars), levels=_levels(today.context),
                 status=state["status"], stopped=state["stopped"], day_stopped=state["day_stopped"], balance=state["balance"],
                 today=state["balance"] - state["day_start"], floor=state["floor"], target=rules.target, firm=rules.name, risk=lab.RISK,
                 daily_loss=DAILY_LOSS, position=p, order=state["order"], bots=bots, trades=rows[:200], trade_count=len(rows),
-                wins=sum(t["net"] > 0 for t in rows), blocked=blocked, blocked_count=count, equity=state["equity"])
+                wins=sum(t["net"] > 0 for t in rows), blocked=blocked, blocked_count=count)
 
 
 def _change(path, change):
@@ -281,24 +261,18 @@ def day(number, path=None):
     """One day of this account that already played, with what each bot saw before its trades. Later minutes stay hidden."""
     with _lock, closing(_connect(path or DATABASE)) as db:
         now = _load(db)
-        first = (now["account"] - 1) * 10_000 + WARMUP
-        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= now["session"] - first:
+        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= now["session"]:
             raise ValueError("That day has not been played")
-        session_id = first + number
-        trades = [t for v, in db.execute("SELECT value FROM trades WHERE account=?", (now["account"],)) if (t := json.loads(v))["session"] == session_id]
-    then = _fresh(now["account"])  # made-up days always repeat, so an old one is rebuilt instead of stored
-    while then["session"] < session_id:
-        _close_day(then)
-        _open_next(then)
-    bars, context = _day(then).bars, _context(then)
+        trades = [t for v, in db.execute("SELECT value FROM trades WHERE account=?", (now["account"],)) if (t := json.loads(v))["session"] == number]
+        date, bars, context = _day(db, dict(account=now["account"], session=number))
     seen = []
     for t in trades:
         hit = setups.find(t["bot"], bars[:t["opened"]], context, start=t["opened"] - 1)
         if hit:
             opened = _enter(dict(side=hit.side, stop=hit.stop_ticks), bars[t["opened"]])
             seen.append(dict(opened=t["opened"], marks=hit.marks, stop_at=opened["stop_at"], target_at=opened["target_at"]))
-    return dict(practice=True, routing=False, day=number, bars=_rows(bars[:now["minute"] + 1] if session_id == now["session"] else bars),
-                levels=_levels(then), setups=seen)
+    return dict(practice=True, routing=False, day=number, date=date, bars=_rows(bars[:now["minute"] + 1] if number == now["session"] else bars),
+                levels=_levels(context), setups=seen)
 
 
 def step(count, path=None):
@@ -319,7 +293,7 @@ def stop(path=None):
     def halt(db, s):
         s["stopped"], s["order"] = True, None
         if s["position"]:
-            _settle(db, s, _day(s).bars[s["minute"]].close_ticks, "Stopped by you")
+            _settle(db, s, _day(db, s).bars[s["minute"]].close_ticks, "Stopped by you")
             if s["balance"] <= s["floor"]:
                 s["status"] = "failed"
     return _change(path or DATABASE, halt)

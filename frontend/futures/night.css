@@ -145,15 +145,9 @@ dialog .controls { justify-content: flex-end; }
 /* Overview */
 .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sect { display: flex; justify-content: space-between; margin: 22px 2px 10px; }
-.card, .glow { background: linear-gradient(rgb(21 21 22 / .76), var(--panel) 52%), var(--fill); }
-#ov-desk { color: var(--soft); }
-.chip { align-self: start; padding: 3px 10px; border-radius: 12px; background: rgb(11 11 12 / .5); font-size: 13px; }
-.meters { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
-.rule p { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); }
-.rule b { color: var(--ink); font-weight: 600; }
+.card { background: linear-gradient(rgb(21 21 22 / .76), var(--panel) 52%), var(--fill); }
 .seg { display: block; height: 26px; margin: 10px 0 0; background: var(--off); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 36 - 3px), #0000 0 calc(100% / 36)); }
 .seg i { display: block; width: round(var(--v), 100% / 36); height: 100%; background: var(--fill); }
-.hit i { background: var(--bad); }
 .ten { height: 10px; margin: 12px 0; mask: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), #0000 0 10%); }
 .ten i { width: calc(var(--v) - 2px); }
 .card { display: flex; flex-direction: column; color: var(--ink); text-align: left; cursor: pointer; transition: filter .15s; }
@@ -225,7 +219,6 @@ button.try:hover { background: var(--raised); }
 .pips .ok { height: 18px; border-color: var(--good); background: var(--good); }
 @media (max-width: 640px) { .try { flex-wrap: wrap; row-gap: 4px; } }
 .empty { padding: 26px 24px; border: 1px dashed #3d3d40; border-radius: 14px; color: var(--dim); }
-.empty .button { margin-left: 12px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { color: var(--dim); font-weight: 400; font-size: 13px; text-align: left; }
@@ -335,24 +328,15 @@ td.n:last-child, th.n:last-child { padding-right: 0; }
 output { float: right; color: var(--ink); font-weight: 500; font-size: 15px; }
 input[type=range] { display: block; width: 100%; height: 24px; margin: 4px 0 0; accent-color: var(--accent); }
 
-/* Live */
+/* Practice drill */
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin: 14px 0 0; }
 .facts dt { color: var(--dim); font-size: 13px; }
 .facts dd { font-size: 19px; font-weight: 500; }
 .mark .facts { grid-template-columns: repeat(3, 1fr); margin: 0; }
 .open { margin-top: 6px; }
 .open b { font-size: 34px; line-height: 1.1; }
-.watch { margin-top: 6px; padding-right: 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.watch li { display: flex; align-items: center; gap: 11px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.watch li:last-child { border: 0; }
-.watch span { margin-left: auto; min-width: 6.5em; font-weight: 500; text-align: right; }
-.watch .idle { color: var(--dim); font-weight: 400; font-size: 13.5px; }
-.watch .busy span { color: var(--accent); font-weight: 600; }
 #lv-stop.halt { background: none; border-color: color-mix(in srgb, var(--bad) 65%, transparent); color: var(--bad); font-weight: 500; }
 #lv-stop:not(.halt) { border-color: var(--ink); font-weight: 600; }
-#live .side > .cell:last-child { display: flex; flex-direction: column; }
-/* The chart sets the height, and a long list of bots scrolls inside it */
-@media (min-width: 1261px) { #live .side > .cell:last-child { height: 0; min-height: 100%; } }
 #lv-facts { gap: 14px 20px; margin: 18px 0 8px; }
 #lv-facts dd { font-size: 26px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 #lv-count { font-size: 13px; }
@@ -364,17 +348,8 @@ input[type=range] { display: block; width: 100%; height: 24px; margin: 4px 0 0; 
 .link { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; cursor: pointer; }
 .link:hover { color: var(--accent); }
 
-/* Trades */
-#trades h3 { margin-top: 22px; color: var(--dim); font-size: 13.5px; font-weight: 400; }
-#trades h3 + canvas { margin-top: 6px; }
-#tr-curve + h3 { margin-top: 0; }
-#bars-tip { margin-top: 4px; min-height: 0; }
-#trades .numbers > * { padding: 12px 22px; }
-#trades .numbers b, #trades .numbers dd { font-size: 20px; letter-spacing: -.02em; }
 #tr-table td:last-child { font-weight: 700; }
 @media (max-width: 1260px) { #tr-table th, #tr-table td { padding-right: 9px; font-size: 13px; } }
-
-/* Bots */
 .roster td { vertical-align: middle; }
 .roster tbody tr:hover, .roster tbody tr:focus-within { background: #ffffff06; }
 .roster .off { color: var(--dim); }
@@ -386,9 +361,6 @@ input[type=range] { display: block; width: 100%; height: 24px; margin: 4px 0 0; 
 .roster .on small { color: var(--ink); font-weight: 400; }
 .roster td:nth-child(2) { width: 100%; min-width: 260px; }
 .roster small { display: block; }
-.gain { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
-.roster canvas { width: 96px; }
-.gain span { min-width: 60px; }
 .switch { display: block; position: relative; width: 44px; height: 25px; border: 0; border-radius: 13px; background: #3d3d40; cursor: pointer; transition: background .2s; }
 .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: var(--ink); transition: transform .2s; }
 .switch[aria-checked=true] { background: var(--accent); }
@@ -449,10 +421,9 @@ input[type=range] { display: block; width: 100%; height: 24px; margin: 4px 0 0; 
 .loading .squares:empty { min-height: 14px; }
 /* Whole panels that are built once the data is here */
 .loading :is(#plan, #lab-list, #rp-sections, .numbers, .picks):empty { --bone: var(--panel); min-height: 200px; border-radius: 14px; }
-.loading #rp-numbers:empty, .loading #tr-numbers:empty { min-height: 88px; }
+.loading #rp-numbers:empty { min-height: 88px; }
 .loading #lab-list:empty, .loading #rp-sections:empty { min-height: 420px; margin-top: 14px; }
 .loading #firms:empty { min-height: 127px; mask: repeating-linear-gradient(90deg, #000 0 calc((100% - 24px) / 3), #0000 0 calc((100% - 24px) / 3 + 12px)); }
-.loading .empty { display: none; }
 .loading .actions { opacity: .45; }
 
 @media (max-width: 1260px) {
@@ -481,7 +452,6 @@ input[type=range] { display: block; width: 100%; height: 24px; margin: 4px 0 0; 
   .numbers > * { padding: 13px 16px; }
   .numbers > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .parts li { grid-template-columns: 74px 1fr 72px; }
-  .empty .button { display: flex; width: fit-content; margin: 14px 0 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

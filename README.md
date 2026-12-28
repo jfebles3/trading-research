@@ -22,7 +22,7 @@ Install Python 3.11 or later on Windows and double-click [start.bat](start.bat).
 python -m trading_research.futures.server 8597
 ```
 
-The Live, Trades and Bots screens work right away on a made-up practice market. Ideas lists everything the big search tried, and Tests and Report show the newer test plan.
+The Practice drill replays past Nasdaq days with pretend money to check stops, sizes and account rules. It needs the price history below. Ideas lists everything the big search tried, and Tests and Report show the newer test plan.
 
 Tests you approve keep running after you close the window, as long as the PC stays awake. The System screen shows whether it will.
  The searches need price history from [Databento](https://databento.com), which is paid and not included here.
@@ -46,7 +46,7 @@ The daily idea search is optional. `python -m trading_research.futures.loop` ask
 
 The **Tests** screen lists 13 setups at two targets each and three previous Big Search finalists. Approval covers the exact plan and code. A development pass requires all ten checks. A separately approved final examination must pass before real-time paper validation.
 
-**Insights** summarizes completed tests, failed checks and historical trade probabilities. **Replay** shows the underlying historical NQ bars with simulated MNQ fills. The practice desk uses generated prices.
+**Insights** summarizes completed tests, failed checks and historical trade probabilities. **Replay** shows the underlying historical NQ bars with simulated MNQ fills. The practice drill uses the same already tested history, so its results are never evidence.
 
 **Report → Research run** opens a saved snapshot with its original checks and engine fingerprint. The app captures a completed plan when it reads its finished status. Open the app after an unattended run and before changing the grading code. Older runs without a snapshot show unavailable grades. Historical replay requires the current matching plan.
 
